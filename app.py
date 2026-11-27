@@ -50,6 +50,15 @@ if f:
         st.dataframe(d.tail(15),use_container_width=True)
 st.subheader("3. Upstox NIFTY option chain")
 
+index_name = st.selectbox(
+    "Select Trading Index",
+    ["NIFTY 50", "BANK NIFTY"]
+)
+
+instrument_key = {
+    "NIFTY 50": "NSE_INDEX|Nifty 50",
+    "BANK NIFTY": "NSE_INDEX|Nifty Bank"
+}[index_name]
 token = st.text_input(
     "Enter Upstox Access Token",
     type="password"
