@@ -74,7 +74,7 @@ if token:
         try:
             r = requests.get(
                 "https://api.upstox.com/v2/option/contract",
-                params={"instrument_key": "NSE_INDEX|Nifty 50"},
+                params={"instrument_key": instrument_key},
                 headers=headers,
                 timeout=20
             )
@@ -106,7 +106,7 @@ if st.session_state.get("nifty_expiries"):
             r = requests.get(
                 "https://api.upstox.com/v2/option/chain",
                 params={
-                    "instrument_key": "NSE_INDEX|Nifty 50",
+                    "instrument_key": instrument_key,
                     "expiry_date": expiry
                 },
                 headers=headers,
