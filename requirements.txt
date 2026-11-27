@@ -1,0 +1,1 @@
+streamlit>=1.35\npandas>=2.0\nnumpy>=1.26\nrequests>=2.31\n
