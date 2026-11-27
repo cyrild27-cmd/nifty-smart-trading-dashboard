@@ -49,6 +49,7 @@ if f:
         st.line_chart(d.set_index("time")[["close","ema9","ema20","ema50","vwap"]] if "time" in d else d[["close","ema9","ema20","ema50","vwap"]])
         st.dataframe(d.tail(15),use_container_width=True)
 st.subheader("3. Upstox NIFTY option chain")
+token = st.text_input("Enter Upstox Access Token", type="password")
 if st.button("Fetch option chain",type="primary"):
     if not token: st.error("Enter your Upstox token in the sidebar.")
     else:
