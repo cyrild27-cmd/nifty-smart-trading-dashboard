@@ -49,29 +49,107 @@ if f:
         st.line_chart(d.set_index("time")[["close","ema9","ema20","ema50","vwap"]] if "time" in d else d[["close","ema9","ema20","ema50","vwap"]])
         st.dataframe(d.tail(15),use_container_width=True)
 st.subheader("3. Upstox NIFTY option chain")
-token = st.text_input("Enter Upstox Access Token", type="password")
-if st.button("Fetch option chain",type="primary"):
-    if not token: st.error("Enter your Upstox token in the sidebar.")
-    else:
+
+token = st.text_input(
+    "Enter Upstox Access Token",
+    type="password"
+)
+
+if token:
+    headers = {
+        "Accept": "application/json",
+        "Authorization": f"Bearer {token}"
+    }
+
+    if st.button("Load NIFTY Expiries"):
         try:
-            r=requests.get("https://api.upstox.com/v2/option/chain",
-              params={"instrument_key":"NSE_INDEX|Nifty 50","expiry_date":expiry.isoformat()},
-              headers={"Accept":"application/json","Authorization":f"Bearer {token}"},timeout=15)
-            r.raise_for_status(); rows=[]
-            for z in r.json().get("data",[]):
-                ce=z.get("call_options") or {}; pe=z.get("put_options") or {}
-                cm=ce.get("market_data") or {}; pm=pe.get("market_data") or {}
-                pg=pe.get("option_greeks") or {}
-                rows.append({"Strike":z.get("strike_price"),"Spot":z.get("underlying_spot_price"),
-                  "CE LTP":cm.get("ltp"),"CE OI":cm.get("oi"),"CE change OI":(cm.get("oi") or 0)-(cm.get("prev_oi") or 0),
-                  "PE LTP":pm.get("ltp"),"PE OI":pm.get("oi"),"PE change OI":(pm.get("oi") or 0)-(pm.get("prev_oi") or 0),
-                  "PE IV":pg.get("iv"),"PE Delta":pg.get("delta"),"PE Theta":pg.get("theta"),"PCR":z.get("pcr")})
-            st.session_state["chain"]=pd.DataFrame(rows)
-        except Exception as ex: st.error(f"Upstox request failed: {ex}")
-if "chain" in st.session_state:
-    st.dataframe(st.session_state["chain"],use_container_width=True,hide_index=True)
-    st.download_button("Download chain CSV",st.session_state["chain"].to_csv(index=False),"nifty_option_chain.csv")
-st.subheader("4. Position risk calculator")
+            r = requests.get(
+                "https://api.upstox.com/v2/option/contract",
+                params={"instrument_key": "NSE_INDEX|Nifty 50"},
+                headers=headers,
+                timeout=20
+            )
+            r.raise_for_status()
+
+            contracts = r.json().get("data", [])
+            expiries = sorted(set(
+                x["expiry"] for x in contracts if x.get("expiry")
+            ))
+
+            st.session_state["nifty_expiries"] = expiries
+
+            if expiries:
+                st.success(f"{len(expiries)} expiry dates loaded.")
+            else:
+                st.warning("No expiry dates returned by Upstox.")
+
+        except Exception as ex:
+            st.error(f"Expiry request failed: {ex}")
+
+if st.session_state.get("nifty_expiries"):
+    expiry = st.selectbox(
+        "Select NIFTY expiry",
+        st.session_state["nifty_expiries"]
+    )
+
+    if st.button("Fetch Option Chain", type="primary"):
+        try:
+            r = requests.get(
+                "https://api.upstox.com/v2/option/chain",
+                params={
+                    "instrument_key": "NSE_INDEX|Nifty 50",
+                    "expiry_date": expiry
+                },
+                headers=headers,
+                timeout=20
+            )
+            r.raise_for_status()
+
+            rows = []
+
+            for z in r.json().get("data", []):
+                ce = z.get("call_options") or {}
+                pe = z.get("put_options") or {}
+                cm = ce.get("market_data") or {}
+                pm = pe.get("market_data") or {}
+                cg = ce.get("option_greeks") or {}
+                pg = pe.get("option_greeks") or {}
+
+                rows.append({
+                    "Strike": z.get("strike_price"),
+                    "Spot": z.get("underlying_spot_price"),
+                    "CE LTP": cm.get("ltp"),
+                    "CE OI": cm.get("oi"),
+                    "CE Change OI": (cm.get("oi") or 0) - (cm.get("prev_oi") or 0),
+                    "CE IV": cg.get("iv"),
+                    "CE Delta": cg.get("delta"),
+                    "PE LTP": pm.get("ltp"),
+                    "PE OI": pm.get("oi"),
+                    "PE Change OI": (pm.get("oi") or 0) - (pm.get("prev_oi") or 0),
+                    "PE IV": pg.get("iv"),
+                    "PE Delta": pg.get("delta"),
+                    "PCR": z.get("pcr")
+                })
+
+            if rows:
+                df = pd.DataFrame(rows)
+                st.dataframe(
+                    df,
+                    use_container_width=True,
+                    hide_index=True
+                )
+                st.download_button(
+                    "Download chain CSV",
+                    df.to_csv(index=False),
+                    "nifty_option_chain.csv"
+                )
+            else:
+                st.warning("Upstox returned an empty option chain.")
+
+        except Exception as ex:
+            st.error(f"Option-chain request failed: {ex}")
+else:
+    st.info("Enter your token and tap Load NIFTY Expiries.")
 if entry>0 and stop>0:
     loss=max(0,entry-stop)*qty
     st.metric("Estimated loss at stop (before charges/slippage)",f"₹{loss:,.2f}")
