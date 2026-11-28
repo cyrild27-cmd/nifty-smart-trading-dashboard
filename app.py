@@ -172,7 +172,7 @@ if st.button("Fetch 5-Minute Candle Data"):
                     ]
                 )
 
-                st.subheader("Latest Candle Data")
+                                st.subheader("Latest Candle Data")
 
                 st.dataframe(
                     d.tail(15),
@@ -181,84 +181,14 @@ if st.button("Fetch 5-Minute Candle Data"):
 
         except Exception as ex:
             st.error(f"Unable to fetch candle data: {ex}")
-            token = st.text_input(
+
+token = st.text_input(
     "Enter Upstox Access Token",
     type="password"
 )
-            st.subheader("3. NIFTY / BANK NIFTY Futures Analysis")
+st.subheader("3. NIFTY / BANK NIFTY Futures Analysis")
 
-futures_index = st.selectbox(
-    "Select Futures Index",
-    ["NIFTY", "BANKNIFTY"]
-)
-
-if st.button("Fetch Futures Volume and VWAP"):
-
-    if not token:
-        st.error("Please enter your Upstox access token.")
-
-    else:
-        try:
-            headers = {
-                "Accept": "application/json",
-                "Authorization": f"Bearer {token}"
-            }
-
-            search_url = "https://api.upstox.com/v2/instruments/search"
-
-            params = {
-                "query": futures_index,
-                "exchanges": "NSE",
-                "segments": "FO",
-                "instrument_types": "FUT",
-                "page_number": 1,
-                "records": 30
-            }
-
-            response = requests.get(
-                search_url,
-                params=params,
-                headers=headers,
-                timeout=20
-            )
-
-            response.raise_for_status()
-
-            contracts = response.json().get("data", [])
-
-            today = date.today().isoformat()
-
-            contracts = [
-                item for item in contracts
-                if item.get("instrument_type") == "FUT"
-                and item.get("expiry", "") >= today
-            ]
-
-            if not contracts:
-                st.warning("No active futures contract found.")
-            else:
-                contracts.sort(key=lambda item: item["expiry"])
-
-                future = contracts[0]
-
-                future_key = future["instrument_key"]
-
-                st.info(
-                    f"Selected contract: {future['trading_symbol']}"
-                )
-
-                encoded_key = (
-                    future_key.replace("|", "%7C")
-                )
-
-                to_date = date.today().isoformat()
-                from_date = (
-                    date.today() - pd.Timedelta(days=25)
-                ).isoformat()
-
-                candle_url = (
-
-       if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
+if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
 
     if not token:
         st.error("Please enter your Upstox access token.")
