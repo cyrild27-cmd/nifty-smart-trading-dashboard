@@ -172,7 +172,7 @@ if st.button("Fetch 5-Minute Candle Data"):
                     ]
                 )
 
-                                st.subheader("Latest Candle Data")
+                st.subheader("Latest Candle Data")
 
                 st.dataframe(
                     d.tail(15),
