@@ -181,6 +181,172 @@ if st.button("Fetch 5-Minute Candle Data"):
 
         except Exception as ex:
             st.error(f"Unable to fetch candle data: {ex}")
+            token = st.text_input(
+    "Enter Upstox Access Token",
+    type="password"
+)
+            st.subheader("3. NIFTY / BANK NIFTY Futures Analysis")
+
+futures_index = st.selectbox(
+    "Select Futures Index",
+    ["NIFTY", "BANKNIFTY"]
+)
+
+if st.button("Fetch Futures Volume and VWAP"):
+
+    if not token:
+        st.error("Please enter your Upstox access token.")
+
+    else:
+        try:
+            headers = {
+                "Accept": "application/json",
+                "Authorization": f"Bearer {token}"
+            }
+
+            search_url = "https://api.upstox.com/v2/instruments/search"
+
+            params = {
+                "query": futures_index,
+                "exchanges": "NSE",
+                "segments": "FO",
+                "instrument_types": "FUT",
+                "page_number": 1,
+                "records": 30
+            }
+
+            response = requests.get(
+                search_url,
+                params=params,
+                headers=headers,
+                timeout=20
+            )
+
+            response.raise_for_status()
+
+            contracts = response.json().get("data", [])
+
+            today = date.today().isoformat()
+
+            contracts = [
+                item for item in contracts
+                if item.get("instrument_type") == "FUT"
+                and item.get("expiry", "") >= today
+            ]
+
+            if not contracts:
+                st.warning("No active futures contract found.")
+            else:
+                contracts.sort(key=lambda item: item["expiry"])
+
+                future = contracts[0]
+
+                future_key = future["instrument_key"]
+
+                st.info(
+                    f"Selected contract: {future['trading_symbol']}"
+                )
+
+                encoded_key = (
+                    future_key.replace("|", "%7C")
+                )
+
+                to_date = date.today().isoformat()
+                from_date = (
+                    date.today() - pd.Timedelta(days=25)
+                ).isoformat()
+
+                candle_url = (
+                    f"https://api.upstox.com/v3/historical-candle/"
+                    f"{encoded_key}/minutes/5/{to_date}/{from_date}"
+                )
+
+                r = requests.get(
+                    candle_url,
+                    headers=headers,
+                    timeout=30
+                )
+
+                r.raise_for_status()
+
+                candles = (
+                    r.json().get("data", {}).get("candles", [])
+                )
+
+                if not candles:
+                    st.warning("No futures candle data returned.")
+                else:
+                    fd = pd.DataFrame(
+                        candles,
+                        columns=[
+                            "time", "open", "high", "low",
+                            "close", "volume", "oi"
+                        ]
+                    )
+
+                    fd["time"] = pd.to_datetime(fd["time"])
+
+                    fd = fd.sort_values("time").reset_index(drop=True)
+
+                    for col in [
+                        "open", "high", "low", "close", "volume"
+                    ]:
+                        fd[col] = pd.to_numeric(
+                            fd[col], errors="coerce"
+                        )
+
+                    fd = fd.dropna(
+                        subset=["close", "volume", "high", "low"]
+                    )
+
+                    typical_price = (
+                        fd["high"] + fd["low"] + fd["close"]
+                    ) / 3
+
+                    session = fd["time"].dt.date
+
+                    pv = (
+                        typical_price * fd["volume"]
+                    ).groupby(session).cumsum()
+
+                    vol = fd["volume"].groupby(session).cumsum()
+
+                    fd["vwap"] = pv / vol.replace(0, float("nan"))
+
+                    latest = fd.iloc[-1]
+
+                    a, b, c = st.columns(3)
+
+                    a.metric(
+                        "Futures Price",
+                        f"{latest['close']:,.2f}"
+                    )
+
+                    b.metric(
+                        "Futures VWAP",
+                        f"{latest['vwap']:,.2f}"
+                        if pd.notna(latest["vwap"])
+                        else "Unavailable"
+                    )
+
+                    c.metric(
+                        "Latest Volume",
+                        f"{latest['volume']:,.0f}"
+                    )
+
+                    st.subheader("Futures Price and VWAP")
+
+                    st.line_chart(
+                        fd.set_index("time")[["close", "vwap"]]
+                    )
+
+                    st.dataframe(
+                        fd.tail(10),
+                        use_container_width=True
+                    )
+
+        except Exception as ex:
+            st.error(f"Futures data error: {ex}")
 st.subheader("3. Upstox NIFTY option chain")
 
 index_name = st.selectbox(
@@ -192,10 +358,7 @@ instrument_key = {
     "NIFTY 50": "NSE_INDEX|Nifty 50",
     "BANK NIFTY": "NSE_INDEX|Nifty Bank"
 }[index_name]
-token = st.text_input(
-    "Enter Upstox Access Token",
-    type="password"
-)
+
 
 if token:
     headers = {
