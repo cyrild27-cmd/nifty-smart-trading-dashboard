@@ -17,37 +17,170 @@ with st.sidebar:
     target=st.number_input("Planned target premium (₹)",min_value=0.0,value=0.0,step=0.05)
 st.subheader("1. TradingView NIFTY chart")
 components.iframe("https://www.tradingview.com/widgetembed/?symbol=NSE%3ANIFTY&interval=5&hidesidetoolbar=0&theme=light&style=1&timezone=Asia%2FKolkata&withdateranges=1&hideideas=1",height=460,scrolling=False)
-st.subheader("2. Indicator analysis from candle CSV")
-st.write("Upload regular OHLCV candles with columns open, high, low, close, volume; optional time column.")
-f=st.file_uploader("NIFTY candle CSV",type=["csv"])
-if f:
-    d=pd.read_csv(f); d.columns=[x.strip().lower() for x in d.columns]
-    req={"open","high","low","close","volume"}
-    if not req.issubset(d.columns): st.error("Required columns: open, high, low, close, volume")
+st.subheader("2. Automatic Upstox Indicator Analysis")
+
+candle_index = st.selectbox(
+    "Select Index for Technical Analysis",
+    ["NIFTY 50", "BANK NIFTY"]
+)
+
+candle_key = {
+    "NIFTY 50": "NSE_INDEX|Nifty 50",
+    "BANK NIFTY": "NSE_INDEX|Nifty Bank"
+}[candle_index]
+
+if st.button("Fetch 5-Minute Candle Data"):
+
+    if not token:
+        st.error("Please enter your Upstox access token in the sidebar.")
+
     else:
-        for c in req: d[c]=pd.to_numeric(d[c],errors="coerce")
-        d=d.dropna(subset=list(req)).copy()
-        d["ema9"]=d.close.ewm(span=9,adjust=False).mean()
-        d["ema20"]=d.close.ewm(span=20,adjust=False).mean()
-        d["ema50"]=d.close.ewm(span=50,adjust=False).mean()
-        delta=d.close.diff(); gain=delta.clip(lower=0).ewm(alpha=1/14,adjust=False).mean()
-        loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False).mean()
-        d["rsi14"]=100-100/(1+gain/loss.replace(0,np.nan))
-        tp=(d.high+d.low+d.close)/3
-        d["vwap"]=(tp*d.volume).cumsum()/d.volume.replace(0,np.nan).cumsum()
-        m=d.close.ewm(span=12,adjust=False).mean()-d.close.ewm(span=26,adjust=False).mean()
-        d["macd"]=m; d["macd_signal"]=m.ewm(span=9,adjust=False).mean()
-        x=d.iloc[-1]
-        bull=sum([x.close>x.vwap,x.ema9>x.ema20,x.ema20>x.ema50,x.rsi14>55,x.macd>x.macd_signal])
-        bear=sum([x.close<x.vwap,x.ema9<x.ema20,x.ema20<x.ema50,x.rsi14<45,x.macd<x.macd_signal])
-        a,b,c,e=st.columns(4); a.metric("Latest close",f"{x.close:,.2f}"); b.metric("VWAP",f"{x.vwap:,.2f}")
-        c.metric("RSI 14",f"{x.rsi14:.1f}"); e.metric("MACD",f"{x.macd:.2f}")
-        st.write(f"Bullish checklist: {bull}/5 | Bearish checklist: {bear}/5")
-        if bull>=4: st.success("Bullish conditions aligned in uploaded data — not a buy instruction.")
-        elif bear>=4: st.error("Bearish conditions aligned in uploaded data — not a sell instruction.")
-        else: st.warning("Mixed conditions: WAIT for confirmation.")
-        st.line_chart(d.set_index("time")[["close","ema9","ema20","ema50","vwap"]] if "time" in d else d[["close","ema9","ema20","ema50","vwap"]])
-        st.dataframe(d.tail(15),use_container_width=True)
+        try:
+            encoded_key = candle_key.replace("|", "%7C").replace(" ", "%20")
+
+            to_date = date.today().isoformat()
+            from_date = (
+                date.today() - pd.Timedelta(days=25)
+            ).date().isoformat()
+
+            url = (
+                f"https://api.upstox.com/v3/historical-candle/"
+                f"{encoded_key}/minutes/5/{to_date}/{from_date}"
+            )
+
+            headers = {
+                "Accept": "application/json",
+                "Authorization": f"Bearer {token}"
+            }
+
+            response = requests.get(
+                url,
+                headers=headers,
+                timeout=30
+            )
+
+            response.raise_for_status()
+
+            candles = response.json().get("data", {}).get("candles", [])
+
+            if not candles:
+                st.warning("No candle data returned by Upstox.")
+            else:
+                d = pd.DataFrame(
+                    candles,
+                    columns=[
+                        "time", "open", "high", "low",
+                        "close", "volume", "oi"
+                    ]
+                )
+
+                d["time"] = pd.to_datetime(d["time"])
+
+                d = d.sort_values("time").reset_index(drop=True)
+
+                for col in ["open", "high", "low", "close", "volume"]:
+                    d[col] = pd.to_numeric(d[col], errors="coerce")
+
+                d = d.dropna(
+                    subset=["open", "high", "low", "close", "volume"]
+                )
+
+                d["ema9"] = d.close.ewm(span=9, adjust=False).mean()
+                d["ema20"] = d.close.ewm(span=20, adjust=False).mean()
+                d["ema50"] = d.close.ewm(span=50, adjust=False).mean()
+
+                delta = d.close.diff()
+                gain = delta.clip(lower=0).ewm(
+                    alpha=1/14, adjust=False
+                ).mean()
+
+                loss = (-delta.clip(upper=0)).ewm(
+                    alpha=1/14, adjust=False
+                ).mean()
+
+                d["rsi14"] = 100 - (
+                    100 / (1 + gain / loss.replace(0, float("nan")))
+                )
+
+                tp = (d.high + d.low + d.close) / 3
+
+                session = d["time"].dt.date
+
+                cumulative_pv = (tp * d.volume).groupby(session).cumsum()
+                cumulative_vol = d.volume.groupby(session).cumsum()
+
+                d["vwap"] = cumulative_pv / cumulative_vol.replace(
+                    0, float("nan")
+                )
+
+                m = (
+                    d.close.ewm(span=12, adjust=False).mean()
+                    - d.close.ewm(span=26, adjust=False).mean()
+                )
+
+                d["macd"] = m
+                d["macd_signal"] = m.ewm(
+                    span=9, adjust=False
+                ).mean()
+
+                x = d.iloc[-1]
+
+                bull = sum([
+                    x.close > x.vwap,
+                    x.ema9 > x.ema20,
+                    x.ema20 > x.ema50,
+                    x.rsi14 > 55,
+                    x.macd > x.macd_signal
+                ])
+
+                bear = sum([
+                    x.close < x.vwap,
+                    x.ema9 < x.ema20,
+                    x.ema20 < x.ema50,
+                    x.rsi14 < 45,
+                    x.macd < x.macd_signal
+                ])
+
+                st.success(
+                    f"{candle_index}: {len(d)} candles loaded successfully."
+                )
+
+                a, b, c, e = st.columns(4)
+
+                a.metric("Latest Close", f"{x.close:,.2f}")
+                b.metric("VWAP", f"{x.vwap:,.2f}")
+                c.metric("RSI 14", f"{x.rsi14:.1f}")
+                e.metric("MACD", f"{x.macd:.2f}")
+
+                st.write(
+                    f"Bullish checklist: {bull}/5 | "
+                    f"Bearish checklist: {bear}/5"
+                )
+
+                if bull >= 4:
+                    st.success("Bullish conditions aligned — not a buy instruction.")
+                elif bear >= 4:
+                    st.error("Bearish conditions aligned — not a sell instruction.")
+                else:
+                    st.warning("Mixed conditions: WAIT for confirmation.")
+
+                st.subheader("EMA and VWAP Chart")
+
+                st.line_chart(
+                    d.set_index("time")[
+                        ["close", "ema9", "ema20", "ema50", "vwap"]
+                    ]
+                )
+
+                st.subheader("Latest Candle Data")
+
+                st.dataframe(
+                    d.tail(15),
+                    use_container_width=True
+                )
+
+        except Exception as ex:
+            st.error(f"Unable to fetch candle data: {ex}")
 st.subheader("3. Upstox NIFTY option chain")
 
 index_name = st.selectbox(
