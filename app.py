@@ -257,6 +257,75 @@ if st.button("Fetch Futures Volume and VWAP"):
                 ).isoformat()
 
                 candle_url = (
+
+       if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
+
+    if not token:
+        st.error("Please enter your Upstox access token.")
+
+    else:
+        headers = {
+            "Accept": "application/json",
+            "Authorization": f"Bearer {token}"
+        }
+
+        results = []
+
+        for index_name in ["NIFTY", "BANKNIFTY"]:
+
+            try:
+                st.write(f"Fetching {index_name} futures...")
+
+                search_url = "https://api.upstox.com/v2/instruments/search"
+
+                params = {
+                    "query": index_name,
+                    "exchanges": "NSE",
+                    "segments": "FO",
+                    "instrument_types": "FUT",
+                    "page_number": 1,
+                    "records": 30
+                }
+
+                response = requests.get(
+                    search_url,
+                    params=params,
+                    headers=headers,
+                    timeout=20
+                )
+
+                response.raise_for_status()
+
+                contracts = response.json().get("data", [])
+
+                today = date.today().isoformat()
+
+                contracts = [
+                    item for item in contracts
+                    if item.get("instrument_type") == "FUT"
+                    and item.get("expiry", "") >= today
+                    and item.get("trading_symbol", "").upper().startswith(index_name)
+                ]
+
+                if not contracts:
+                    st.warning(f"No active {index_name} futures found.")
+                    continue
+
+                contracts.sort(key=lambda item: item["expiry"])
+
+                future = contracts[0]
+
+                future_key = future["instrument_key"]
+
+                encoded_key = future_key.replace("|", "%7C")
+
+                to_date = date.today().isoformat()
+
+                from_date = (
+                    date.today() - pd.Timedelta(days=25)
+                ).isoformat()
+
+                candle_url = (
                     f"https://api.upstox.com/v3/historical-candle/"
                     f"{encoded_key}/minutes/5/{to_date}/{from_date}"
                 )
@@ -274,79 +343,134 @@ if st.button("Fetch Futures Volume and VWAP"):
                 )
 
                 if not candles:
-                    st.warning("No futures candle data returned.")
-                else:
-                    fd = pd.DataFrame(
-                        candles,
-                        columns=[
-                            "time", "open", "high", "low",
-                            "close", "volume", "oi"
-                        ]
+                    st.warning(f"No {index_name} futures candles.")
+                    continue
+
+                fd = pd.DataFrame(
+                    candles,
+                    columns=[
+                        "time", "open", "high", "low",
+                        "close", "volume", "oi"
+                    ]
+                )
+
+                fd["time"] = pd.to_datetime(fd["time"])
+
+                fd = fd.sort_values("time").reset_index(drop=True)
+
+                for col in ["high", "low", "close", "volume"]:
+                    fd[col] = pd.to_numeric(
+                        fd[col], errors="coerce"
                     )
 
-                    fd["time"] = pd.to_datetime(fd["time"])
+                fd = fd.dropna(
+                    subset=["high", "low", "close", "volume"]
+                )
 
-                    fd = fd.sort_values("time").reset_index(drop=True)
+                typical_price = (
+                    fd["high"] + fd["low"] + fd["close"]
+                ) / 3
 
-                    for col in [
-                        "open", "high", "low", "close", "volume"
-                    ]:
-                        fd[col] = pd.to_numeric(
-                            fd[col], errors="coerce"
-                        )
+                session = fd["time"].dt.date
 
-                    fd = fd.dropna(
-                        subset=["close", "volume", "high", "low"]
-                    )
+                pv = (
+                    typical_price * fd["volume"]
+                ).groupby(session).cumsum()
 
-                    typical_price = (
-                        fd["high"] + fd["low"] + fd["close"]
-                    ) / 3
+                vol = (
+                    fd["volume"]
+                ).groupby(session).cumsum()
 
-                    session = fd["time"].dt.date
+                fd["vwap"] = pv / vol.replace(0, float("nan"))
 
-                    pv = (
-                        typical_price * fd["volume"]
-                    ).groupby(session).cumsum()
+                latest = fd.iloc[-1]
 
-                    vol = fd["volume"].groupby(session).cumsum()
+                results.append({
+                    "index": index_name,
+                    "contract": future["trading_symbol"],
+                    "price": latest["close"],
+                    "vwap": latest["vwap"],
+                    "volume": latest["volume"],
+                    "data": fd
+                })
 
-                    fd["vwap"] = pv / vol.replace(0, float("nan"))
+            except Exception as ex:
+                st.error(f"{index_name} error: {ex}")
 
-                    latest = fd.iloc[-1]
+        if results:
 
-                    a, b, c = st.columns(3)
+            st.subheader("Combined Futures Comparison")
 
-                    a.metric(
+            columns = st.columns(2)
+
+            for i, result in enumerate(results):
+
+                with columns[i]:
+
+                    st.markdown(f"### {result['index']}")
+
+                    st.info(f"Contract: {result['contract']}")
+
+                    st.metric(
                         "Futures Price",
-                        f"{latest['close']:,.2f}"
+                        f"{result['price']:,.2f}"
                     )
 
-                    b.metric(
+                    st.metric(
                         "Futures VWAP",
-                        f"{latest['vwap']:,.2f}"
-                        if pd.notna(latest["vwap"])
+                        f"{result['vwap']:,.2f}"
+                        if pd.notna(result["vwap"])
                         else "Unavailable"
                     )
 
-                    c.metric(
+                    st.metric(
                         "Latest Volume",
-                        f"{latest['volume']:,.0f}"
+                        f"{result['volume']:,.0f}"
                     )
 
-                    st.subheader("Futures Price and VWAP")
+                    if pd.notna(result["vwap"]):
+
+                        if result["price"] > result["vwap"]:
+                            st.success("Trading ABOVE VWAP")
+                        elif result["price"] < result["vwap"]:
+                            st.error("Trading BELOW VWAP")
+                        else:
+                            st.warning("Trading AT VWAP")
 
                     st.line_chart(
-                        fd.set_index("time")[["close", "vwap"]]
+                        result["data"].set_index("time")[["close", "vwap"]]
                     )
 
-                    st.dataframe(
-                        fd.tail(10),
-                        use_container_width=True
-                    )
+            st.subheader("Market Comparison")
 
-        except Exception as ex:
-            st.error(f"Futures data error: {ex}")
+            if len(results) == 2:
+
+                st.write(
+                    "Both futures contracts have been fetched successfully."
+                )
+
+                above = sum(
+                    1 for item in results
+                    if pd.notna(item["vwap"])
+                    and item["price"] > item["vwap"]
+                )
+
+                below = sum(
+                    1 for item in results
+                    if pd.notna(item["vwap"])
+                    and item["price"] < item["vwap"]
+                )
+
+                if above == 2:
+                    st.success("Both indices are above futures VWAP.")
+                elif below == 2:
+                    st.error("Both indices are below futures VWAP.")
+                else:
+                    st.warning("Mixed futures signals — wait for confirmation.")
+
+                st.caption(
+                    "VWAP position is one indicator, not a trading instruction."
+                )             
 st.subheader("3. Upstox NIFTY option chain")
 
 index_name = st.selectbox(
