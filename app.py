@@ -41,7 +41,7 @@ if st.button("Fetch 5-Minute Candle Data"):
             to_date = date.today().isoformat()
             from_date = (
                 date.today() - pd.Timedelta(days=25)
-            ).date().isoformat()
+            ).isoformat()
 
             url = (
                 f"https://api.upstox.com/v3/historical-candle/"
