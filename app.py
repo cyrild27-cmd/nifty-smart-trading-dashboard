@@ -312,8 +312,26 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
                 ).groupby(session).cumsum()
 
                 fd["vwap"] = pv / vol.replace(0, float("nan"))
+                fd["oi"] = pd.to_numeric(fd["oi"], errors="coerce")
 
                 latest = fd.iloc[-1]
+
+                previous_oi = (
+                    fd.iloc[-2]["oi"]
+                    if len(fd) >= 2 and pd.notna(fd.iloc[-2]["oi"])
+                    else 0
+                )
+
+                current_oi = (
+                    latest["oi"] if pd.notna(latest["oi"]) else 0
+                )
+
+                oi_change = current_oi - previous_oi
+
+                oi_change_pct = (
+                    (oi_change / previous_oi) * 100
+                    if previous_oi > 0 else 0
+                )
 
                 results.append({
                     "index": index_name,
@@ -321,6 +339,9 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
                     "price": latest["close"],
                     "vwap": latest["vwap"],
                     "volume": latest["volume"],
+                    "oi": current_oi,
+                    "oi_change": oi_change,
+                    "oi_change_pct": oi_change_pct,
                     "data": fd
                 })
 
@@ -356,6 +377,21 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
                     st.metric(
                         "Latest Volume",
                         f"{result['volume']:,.0f}"
+                    )
+
+                    st.metric(
+                        "Open Interest",
+                        f"{result['oi']:,.0f}"
+                    )
+
+                    st.metric(
+                        "Change in OI",
+                        f"{result['oi_change']:+,.0f}"
+                    )
+
+                    st.metric(
+                        "Change in OI (%)",
+                        f"{result['oi_change_pct']:+.2f}%"
                     )
 
                     if pd.notna(result["vwap"]):
