@@ -397,15 +397,23 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
             except Exception as ex:
                 st.error(f"{index_name} error: {ex}")
 
-        if results:
+        if             st.subheader("Combined Futures Comparison")
 
-            st.subheader("Combined Futures Comparison")
-
-            columns = st.columns(2)
+            columns = st.columns(1)
 
             for i, result in enumerate(results):
 
-                with columns[i]:
+                with columns[0]:
+
+                    st.markdown(f"### {result['index']}"):
+
+            st.subheader("Combined Futures Comparison")
+
+            columns = st.columns(1)
+
+            for i, result in enumerate(results):
+
+                with columns[0]:
 
                     st.markdown(f"### {result['index']}")
 
@@ -476,7 +484,7 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
                         else:
                             st.warning("Trading AT VWAP")
 
-                    st.line_chart(
+                        st.line_chart(
                         result["data"].set_index("time")[["close", "vwap"]]
                     )
                     if result["signal_color"] == "success":
