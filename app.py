@@ -315,33 +315,77 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
                 fd["oi"] = pd.to_numeric(fd["oi"], errors="coerce")
 
                 latest = fd.iloc[-1]
-previous_price = (
-    fd.iloc[-2]["close"]
-    if len(fd) >= 2
-    else None
-)
+
+                previous_price = (
+                    fd.iloc[-2]["close"]
+                    if len(fd) >= 2
+                    else None
+                )
 
                 previous_oi = (
                     fd.iloc[-2]["oi"]
                     if len(fd) >= 2 and pd.notna(fd.iloc[-2]["oi"])
-                    else 0
+                    else None
                 )
 
                 current_oi = (
-                    latest["oi"] if pd.notna(latest["oi"]) else 0
+                    latest["oi"]
+                    if pd.notna(latest["oi"])
+                    else None
                 )
 
-                oi_change = current_oi - previous_oi
+                oi_change = (
+                    current_oi - previous_oi
+                    if current_oi is not None
+                    and previous_oi is not None
+                    else None
+                )
+
+                price_change = (
+                    latest["close"] - previous_price
+                    if previous_price is not None
+                    else 0
+                )
+
+                if oi_change is None:
+                    market_signal = "OI DATA UNAVAILABLE"
+                    signal_color = "info"
+
+                elif oi_change > 0 and price_change > 0:
+                    market_signal = "LONG BUILD-UP"
+                    signal_color = "success"
+
+                elif oi_change > 0 and price_change < 0:
+                    market_signal = "SHORT BUILD-UP"
+                    signal_color = "error"
+
+                elif oi_change < 0 and price_change > 0:
+                    market_signal = "SHORT COVERING"
+                    signal_color = "success"
+
+                elif oi_change < 0 and price_change < 0:
+                    market_signal = "LONG UNWINDING"
+                    signal_color = "warning"
+
+                else:
+                    market_signal = "NO CLEAR SIGNAL"
+                    signal_color = "info"
 
                 oi_change_pct = (
                     (oi_change / previous_oi) * 100
-                    if previous_oi > 0 else 0
+                    if oi_change is not None
+                    and previous_oi is not None
+                    and previous_oi > 0
+                    else None
                 )
 
                 results.append({
                     "index": index_name,
                     "contract": future["trading_symbol"],
                     "price": latest["close"],
+                    "price_change": price_change,
+                    "market_signal": market_signal,
+                    "signal_color": signal_color,
                     "vwap": latest["vwap"],
                     "volume": latest["volume"],
                     "oi": current_oi,
@@ -383,22 +427,71 @@ previous_price = (
                         "Latest Volume",
                         f"{result['volume']:,.0f}"
                     )
-
+                    
                     st.metric(
                         "Open Interest",
                         f"{result['oi']:,.0f}"
+                        if result["oi"] is not None
+                        else "Unavailable"
                     )
 
                     st.metric(
                         "Change in OI",
                         f"{result['oi_change']:+,.0f}"
+                        if result["oi_change"] is not None
+                        else "Unavailable"
                     )
 
                     st.metric(
                         "Change in OI (%)",
                         f"{result['oi_change_pct']:+.2f}%"
+                        if result["oi_change_pct"] is not None
+                        else "Unavailable"
+                    )
+                    st.markdown("#### Futures Market Interpretation")
+                    st.caption(
+                        "Based on price and OI changes between consecutive "
+                        "5-minute candles. These are indicative signals only."
                     )
 
+                    if result["signal_color"] == "success":
+                        st.success(result["market_signal"])
+
+                    elif result["signal_color"] == "error":
+                        st.error(result["market_signal"])
+
+                    elif result["signal_color"] == "warning":
+                        st.warning(result["market_signal"])
+
+                    else:
+                        st.info(result["market_signal"])
+
+                    
+                    if pd.notna(result["vwap"]):
+
+                        if result["price"] > result["vwap"]:
+                            st.success("Trading ABOVE VWAP")
+                        elif result["price"] < result["vwap"]:
+                            st.error("Trading BELOW VWAP")
+                        else:
+                            st.warning("Trading AT VWAP")
+
+                    st.line_chart(
+                        result["data"].set_index("time")[["close", "vwap"]]
+                    )
+                    if result["signal_color"] == "success":
+                        st.success(result["market_signal"])
+
+                    elif result["signal_color"] == "error":
+                        st.error(result["market_signal"])
+
+                    elif result["signal_color"] == "warning":
+                        st.warning(result["market_signal"])
+
+                    else:
+                        st.info(result["market_signal"])
+
+                    
                     if pd.notna(result["vwap"]):
 
                         if result["price"] > result["vwap"]:
