@@ -315,6 +315,11 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
                 fd["oi"] = pd.to_numeric(fd["oi"], errors="coerce")
 
                 latest = fd.iloc[-1]
+previous_price = (
+    fd.iloc[-2]["close"]
+    if len(fd) >= 2
+    else None
+)
 
                 previous_oi = (
                     fd.iloc[-2]["oi"]
