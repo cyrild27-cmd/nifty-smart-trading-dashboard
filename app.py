@@ -405,7 +405,7 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
 
                 with columns[0]:
 
-                    st.markdown(f"### {result['index']}"):
+                    st.markdown(f"### {result['index']}")
 
             st.subheader("Combined Futures Comparison")
 
