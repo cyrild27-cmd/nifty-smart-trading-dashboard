@@ -397,7 +397,7 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
             except Exception as ex:
                 st.error(f"{index_name} error: {ex}")
 
-        if             st.subheader("Combined Futures Comparison")
+            st.subheader("Combined Futures Comparison")
 
             columns = st.columns(1)
 
