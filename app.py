@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd, numpy as np, requests
 from datetime import date
 import streamlit.components.v1 as components
+from streamlit_autorefresh import st_autorefresh
 st.set_page_config(page_title="NIFTY Smart Trading Dashboard",layout="wide")
 st.title("NIFTY SMART TRADING DASHBOARD")
 st.caption("Read-only decision support MVP • No order placement • Verify prices in Upstox")
@@ -28,9 +29,11 @@ candle_key = {
     "NIFTY 50": "NSE_INDEX|Nifty 50",
     "BANK NIFTY": "NSE_INDEX|Nifty Bank"
 }[candle_index]
-
-if st.button("Fetch 5-Minute Candle Data"):
-
+st_autorefresh(
+    interval=60 * 1000,
+    key="upstox_auto_refresh"
+)
+if st.button("Fetch 5-Minute Candle Data") or token:
     if not token:
         st.error("Please enter your Upstox access token in the sidebar.")
 
