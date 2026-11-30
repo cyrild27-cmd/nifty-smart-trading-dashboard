@@ -74,7 +74,9 @@ if st.button("Fetch 5-Minute Candle Data"):
                     ]
                 )
 
-                d["time"] = pd.to_datetime(d["time"])
+                d["time"] = pd.to_datetime(
+                  d["time"], utc=True
+                ).dt.tz_convert("Asia/Kolkata")
 
                 d = d.sort_values("time").reset_index(drop=True)
 
@@ -142,7 +144,11 @@ if st.button("Fetch 5-Minute Candle Data"):
                 ])
 
                 st.success(
-                    f"{candle_index}: {len(d)} candles loaded successfully."
+                  f"{candle_index}: {len(d)} candles loaded successfully."
+                )
+                st.info(
+                  f"Latest available candle: "
+                  f"{x['time'].strftime('%d-%b-%Y | %I:%M %p')} IST"
                 )
 
                 a, b, c, e = st.columns(4)
