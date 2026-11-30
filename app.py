@@ -572,31 +572,65 @@ if token:
     }
 
     if st.button("Load NIFTY Expiries"):
-        try:
-            r = requests.get(
-                "https://api.upstox.com/v2/option/contract",
-                params={"instrument_key": instrument_key},
-                headers=headers,
-                timeout=20
+
+    try:
+        r = requests.get(
+            "https://api.upstox.com/v2/option/contract",
+            params={"instrument_key": instrument_key},
+            headers=headers,
+            timeout=20
+        )
+
+        r.raise_for_status()
+
+        contracts = r.json().get("data", [])
+
+        today_ist = pd.Timestamp.now(
+            tz="Asia/Kolkata"
+        ).date()
+
+        expiry_dates = set()
+
+        for contract in contracts:
+
+            raw_expiry = contract.get("expiry")
+
+            if raw_expiry:
+
+                parsed_expiry = pd.to_datetime(
+                    raw_expiry,
+                    errors="coerce"
+                )
+
+                if pd.notna(parsed_expiry):
+
+                    expiry_date = parsed_expiry.date()
+
+                    if expiry_date >= today_ist:
+                        expiry_dates.add(
+                            expiry_date.isoformat()
+                        )
+
+        expiries = sorted(expiry_dates)
+
+        st.session_state["nifty_expiries"] = expiries
+
+        if expiries:
+            st.success(
+                f"{len(expiries)} upcoming expiry dates loaded."
             )
-            r.raise_for_status()
+        else:
+            st.session_state["nifty_expiries"] = []
+            st.warning(
+                "No upcoming expiry dates returned by Upstox."
+            )
 
-            contracts = r.json().get("data", [])
-            expiries = sorted(set(
-                x["expiry"] for x in contracts if x.get("expiry")
-            ))
+    except Exception as ex:
+        st.error(f"Expiry request failed: {ex}")
 
-            st.session_state["nifty_expiries"] = expiries
-
-            if expiries:
-                st.success(f"{len(expiries)} expiry dates loaded.")
-            else:
-                st.warning("No expiry dates returned by Upstox.")
-
-        except Exception as ex:
-            st.error(f"Expiry request failed: {ex}")
 
 if st.session_state.get("nifty_expiries"):
+
     expiry = st.selectbox(
         "Select NIFTY expiry",
         st.session_state["nifty_expiries"]
