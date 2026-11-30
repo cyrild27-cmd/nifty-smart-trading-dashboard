@@ -15,8 +15,8 @@ with st.sidebar:
     qty=st.number_input("Total quantity",min_value=1,value=65)
     stop=st.number_input("Planned stop premium (₹)",min_value=0.0,value=0.0,step=0.05)
     target=st.number_input("Planned target premium (₹)",min_value=0.0,value=0.0,step=0.05)
-st.subheader("1. TradingView NIFTY chart")
-components.iframe("https://www.tradingview.com/widgetembed/?symbol=NSE%3ANIFTY&interval=5&hidesidetoolbar=0&theme=light&style=1&timezone=Asia%2FKolkata&withdateranges=1&hideideas=1",height=460,scrolling=False)
+st.subheader("1. Upstox NIFTY / BANK NIFTY Chart")
+st.caption("5-minute candles fetched directly from Upstox.")
 st.subheader("2. Automatic Upstox Indicator Analysis")
 
 candle_index = st.selectbox(
