@@ -549,9 +549,10 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
                 else:
                     st.warning("Mixed futures signals — wait for confirmation.")
 
-                st.caption(
+                                st.caption(
                     "VWAP position is one indicator, not a trading instruction."
-                )             
+                )
+
 st.subheader("3. Upstox NIFTY option chain")
 
 index_name = st.selectbox(
@@ -563,7 +564,6 @@ instrument_key = {
     "NIFTY 50": "NSE_INDEX|Nifty 50",
     "BANK NIFTY": "NSE_INDEX|Nifty Bank"
 }[index_name]
-
 
 if token:
     headers = {
