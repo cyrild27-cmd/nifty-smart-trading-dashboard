@@ -565,7 +565,7 @@ instrument_key = {
     "BANK NIFTY": "NSE_INDEX|Nifty Bank"
 }[index_name]
 
-if token:
+
 if token:
     headers = {
         "Accept": "application/json",
