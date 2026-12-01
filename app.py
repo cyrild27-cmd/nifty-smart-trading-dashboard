@@ -632,7 +632,7 @@ if st.session_state.get("nifty_expiries"):
         st.session_state["nifty_expiries"]
     )
 
-        if st.button("Fetch Option Chain", type="primary"):
+    if st.button("Fetch Option Chain", type="primary"):
         try:
             r = requests.get(
                 "https://api.upstox.com/v2/option/chain",
