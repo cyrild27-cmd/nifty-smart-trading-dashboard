@@ -572,7 +572,7 @@ if token:
     }
 
     if st.button("Load NIFTY Expiries"):
-        if st.button("Load NIFTY Expiries"):
+        
         try:
             r = requests.get(
                 "https://api.upstox.com/v2/option/contract",
