@@ -566,6 +566,7 @@ instrument_key = {
 }[index_name]
 
 if token:
+if token:
     headers = {
         "Accept": "application/json",
         "Authorization": f"Bearer {token}"
@@ -623,7 +624,6 @@ if token:
 
         except Exception as ex:
             st.error(f"Expiry request failed: {ex}")
-
 
 if st.session_state.get("nifty_expiries"):
 
