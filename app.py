@@ -549,7 +549,7 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
                 else:
                     st.warning("Mixed futures signals — wait for confirmation.")
 
-                                st.caption(
+                    st.caption(
                     "VWAP position is one indicator, not a trading instruction."
                 )
 
