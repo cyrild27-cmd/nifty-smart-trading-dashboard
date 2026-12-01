@@ -571,9 +571,8 @@ if token:
         "Authorization": f"Bearer {token}"
     }
 
-    if st.button("Load NIFTY Expiries"):
-
-    try:
+        if st.button("Load NIFTY Expiries"):
+        try:
         r = requests.get(
             "https://api.upstox.com/v2/option/contract",
             params={"instrument_key": instrument_key},
@@ -636,8 +635,8 @@ if st.session_state.get("nifty_expiries"):
         st.session_state["nifty_expiries"]
     )
 
-    if st.button("Fetch Option Chain", type="primary"):
-         try:
+        if st.button("Fetch Option Chain", type="primary"):
+        try:
             r = requests.get(
                 "https://api.upstox.com/v2/option/chain",
                 params={
@@ -675,7 +674,7 @@ if st.session_state.get("nifty_expiries"):
                     "PCR": z.get("pcr")
                 })
 
-            if rows:
+             if rows:
                 df = pd.DataFrame(rows)
                 st.dataframe(
                     df,
