@@ -572,6 +572,7 @@ if token:
     }
 
     if st.button("Load NIFTY Expiries"):
+        if st.button("Load NIFTY Expiries"):
         try:
             r = requests.get(
                 "https://api.upstox.com/v2/option/contract",
@@ -580,37 +581,37 @@ if token:
                 timeout=20
             )
 
-        r.raise_for_status()
+            r.raise_for_status()
 
-        contracts = r.json().get("data", [])
+            contracts = r.json().get("data", [])
 
-        today_ist = pd.Timestamp.now(
-            tz="Asia/Kolkata"
-        ).date()
+            today_ist = pd.Timestamp.now(
+                tz="Asia/Kolkata"
+            ).date()
 
-        expiry_dates = set()
+            expiry_dates = set()
 
-        for contract in contracts:
+            for contract in contracts:
 
-            raw_expiry = contract.get("expiry")
+                raw_expiry = contract.get("expiry")
 
-            if raw_expiry:
+                if raw_expiry:
 
-                parsed_expiry = pd.to_datetime(
-                    raw_expiry,
-                    errors="coerce"
-                )
+                    parsed_expiry = pd.to_datetime(
+                        raw_expiry,
+                        errors="coerce"
+                    )
 
-                if pd.notna(parsed_expiry):
+                    if pd.notna(parsed_expiry):
 
-                    expiry_date = parsed_expiry.date()
+                        expiry_date = parsed_expiry.date()
 
-                    if expiry_date >= today_ist:
-                        expiry_dates.add(
-                            expiry_date.isoformat()
-                        )
+                        if expiry_date >= today_ist:
+                            expiry_dates.add(
+                                expiry_date.isoformat()
+                            )
 
-        expiries = sorted(expiry_dates)
+            expiries = sorted(expiry_dates)
 
         st.session_state["nifty_expiries"] = expiries
 
