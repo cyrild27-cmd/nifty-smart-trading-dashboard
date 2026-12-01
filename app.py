@@ -571,14 +571,14 @@ if token:
         "Authorization": f"Bearer {token}"
     }
 
-        if st.button("Load NIFTY Expiries"):
+    if st.button("Load NIFTY Expiries"):
         try:
-        r = requests.get(
-            "https://api.upstox.com/v2/option/contract",
-            params={"instrument_key": instrument_key},
-            headers=headers,
-            timeout=20
-        )
+            r = requests.get(
+                "https://api.upstox.com/v2/option/contract",
+                params={"instrument_key": instrument_key},
+                headers=headers,
+                timeout=20
+            )
 
         r.raise_for_status()
 
