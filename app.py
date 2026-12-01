@@ -645,7 +645,7 @@ if st.session_state.get("nifty_expiries"):
             )
             r.raise_for_status()
 
-                        rows = []
+            rows = []
 
             for z in r.json().get("data", []):
                 ce = z.get("call_options") or {}
