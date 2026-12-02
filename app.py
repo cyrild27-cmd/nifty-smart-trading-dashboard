@@ -800,76 +800,336 @@ if st.session_state.get("nifty_expiries"):
                     )
 
                 with col3:
-                    st.metric(
-                        "Aggregate PCR",
-                        f"{pcr:.2f}"
+st.subheader("3. Upstox NIFTY / BANK NIFTY Option Chain")
+
+index_name = st.selectbox(
+    "Select Trading Index",
+    ["NIFTY 50", "BANK NIFTY"],
+    key="option_index_selector"
+)
+
+instrument_key = {
+    "NIFTY 50": "NSE_INDEX|Nifty 50",
+    "BANK NIFTY": "NSE_INDEX|Nifty Bank"
+}[index_name]
+
+expiry_state_key = f"expiries_{index_name}"
+
+if token:
+
+    headers = {
+        "Accept": "application/json",
+        "Authorization": f"Bearer {token}"
+    }
+
+    if st.button(f"Load {index_name} Expiries"):
+
+        try:
+            r = requests.get(
+                "https://api.upstox.com/v2/option/contract",
+                params={"instrument_key": instrument_key},
+                headers=headers,
+                timeout=20
+            )
+
+            r.raise_for_status()
+
+            contracts = r.json().get("data", [])
+
+            today_ist = pd.Timestamp.now(
+                tz="Asia/Kolkata"
+            ).date()
+
+            expiry_dates = set()
+
+            for contract in contracts:
+
+                raw_expiry = contract.get("expiry")
+
+                if raw_expiry:
+
+                    parsed_expiry = pd.to_datetime(
+                        raw_expiry,
+                        errors="coerce"
                     )
 
-                # Largest positive Call OI change
+                    if pd.notna(parsed_expiry):
 
-                ce_additions = df[
-                    df["CE Change OI"] > 0
-                ]
+                        expiry_date = parsed_expiry.date()
 
-                pe_additions = df[
-                    df["PE Change OI"] > 0
-                ]
+                        if expiry_date >= today_ist:
+                            expiry_dates.add(
+                                expiry_date.isoformat()
+                            )
 
-                st.markdown("### Open Interest Changes")
+            expiries = sorted(expiry_dates)
 
-                col1, col2 = st.columns(2)
+            st.session_state[expiry_state_key] = expiries
 
-                with col1:
-                    if not ce_additions.empty:
-                        ce_row = ce_additions.loc[
-                            ce_additions["CE Change OI"].idxmax()
-                        ]
-
-                        st.metric(
-                            "Largest Call OI Addition",
-                            f"{ce_row['Strike']:,.0f}",
-                            f"+{ce_row['CE Change OI']:,.0f}"
-                        )
-                    else:
-                        st.info("No positive Call OI change.")
-
-                with col2:
-                    if not pe_additions.empty:
-                        pe_row = pe_additions.loc[
-                            pe_additions["PE Change OI"].idxmax()
-                        ]
-
-                        st.metric(
-                            "Largest Put OI Addition",
-                            f"{pe_row['Strike']:,.0f}",
-                            f"+{pe_row['PE Change OI']:,.0f}"
-                        )
-                    else:
-                        st.info("No positive Put OI change.")
-
-                st.caption(
-                    "Support and resistance are potential OI-based levels, "
-                    "not guaranteed price barriers. OI changes here are "
-                    "calculated against Upstox previous OI, not necessarily "
-                    "intraday changes."
-                )
-                st.dataframe(
-                    df,
-                    use_container_width=True,
-                    hide_index=True
-                )
-                st.download_button(
-                    "Download chain CSV",
-                    df.to_csv(index=False),
-                    "nifty_option_chain.csv"
+            if expiries:
+                st.success(
+                    f"{len(expiries)} upcoming "
+                    f"{index_name} expiries loaded."
                 )
             else:
-                st.warning("Upstox returned an empty option chain.")
+                st.warning(
+                    f"No upcoming {index_name} expiries found."
+                )
 
         except Exception as ex:
-            st.error(f"Option-chain request failed: {ex}")
+            st.error(f"Expiry request failed: {ex}")
+
+    expiries = st.session_state.get(
+        expiry_state_key, []
+    )
+
+    if expiries:
+
+        expiry = st.selectbox(
+            f"Select {index_name} Expiry",
+            expiries,
+            key=f"expiry_selector_{index_name}"
+        )
+
+        if st.button(
+            f"Fetch {index_name} Option Chain",
+            type="primary"
+        ):
+
+            try:
+                r = requests.get(
+                    "https://api.upstox.com/v2/option/chain",
+                    params={
+                        "instrument_key": instrument_key,
+                        "expiry_date": expiry
+                    },
+                    headers=headers,
+                    timeout=20
+                )
+
+                r.raise_for_status()
+
+                rows = []
+
+                for z in r.json().get("data", []):
+
+                    ce = z.get("call_options") or {}
+                    pe = z.get("put_options") or {}
+
+                    cm = ce.get("market_data") or {}
+                    pm = pe.get("market_data") or {}
+
+                    cg = ce.get("option_greeks") or {}
+                    pg = pe.get("option_greeks") or {}
+
+                    rows.append({
+                        "Strike": z.get("strike_price"),
+                        "Spot": z.get("underlying_spot_price"),
+                        "CE LTP": cm.get("ltp"),
+                        "CE OI": cm.get("oi"),
+                        "CE Change OI": (
+                            (cm.get("oi") or 0)
+                            - (cm.get("prev_oi") or 0)
+                        ),
+                        "CE IV": cg.get("iv"),
+                        "CE Delta": cg.get("delta"),
+                        "PE LTP": pm.get("ltp"),
+                        "PE OI": pm.get("oi"),
+                        "PE Change OI": (
+                            (pm.get("oi") or 0)
+                            - (pm.get("prev_oi") or 0)
+                        ),
+                        "PE IV": pg.get("iv"),
+                        "PE Delta": pg.get("delta"),
+                        "PCR": z.get("pcr")
+                    })
+
+                if rows:
+
+                    df = pd.DataFrame(rows)
+
+                    # OPTION CHAIN INTELLIGENCE
+
+                    st.subheader(
+                        f"{index_name} Option Chain Intelligence"
+                    )
+
+                    numeric_columns = [
+                        "Strike",
+                        "CE OI",
+                        "PE OI",
+                        "CE Change OI",
+                        "PE Change OI"
+                    ]
+
+                    for col in numeric_columns:
+                        df[col] = pd.to_numeric(
+                            df[col],
+                            errors="coerce"
+                        )
+
+                    # Potential Resistance
+
+                    ce_valid = df.dropna(
+                        subset=["CE OI"]
+                    )
+
+                    if not ce_valid.empty:
+
+                        max_ce = ce_valid.loc[
+                            ce_valid["CE OI"].idxmax()
+                        ]
+
+                        resistance = max_ce["Strike"]
+
+                    else:
+                        resistance = None
+
+                    # Potential Support
+
+                    pe_valid = df.dropna(
+                        subset=["PE OI"]
+                    )
+
+                    if not pe_valid.empty:
+
+                        max_pe = pe_valid.loc[
+                            pe_valid["PE OI"].idxmax()
+                        ]
+
+                        support = max_pe["Strike"]
+
+                    else:
+                        support = None
+
+                    # Aggregate PCR
+
+                    total_ce_oi = df["CE OI"].sum()
+                    total_pe_oi = df["PE OI"].sum()
+
+                    pcr = (
+                        total_pe_oi / total_ce_oi
+                        if total_ce_oi > 0
+                        else 0
+                    )
+
+                    col1, col2, col3 = st.columns(3)
+
+                    with col1:
+                        st.metric(
+                            "Potential Support",
+                            f"{support:,.0f}"
+                            if support is not None else "N/A"
+                        )
+
+                    with col2:
+                        st.metric(
+                            "Potential Resistance",
+                            f"{resistance:,.0f}"
+                            if resistance is not None else "N/A"
+                        )
+
+                    with col3:
+                        st.metric(
+                            "Aggregate PCR",
+                            f"{pcr:.2f}"
+                        )
+
+                    # OI ADDITIONS
+
+                    st.markdown("### Open Interest Changes")
+
+                    ce_additions = df[
+                        df["CE Change OI"] > 0
+                    ]
+
+                    pe_additions = df[
+                        df["PE Change OI"] > 0
+                    ]
+
+                    col1, col2 = st.columns(2)
+
+                    with col1:
+
+                        if not ce_additions.empty:
+
+                            ce_row = ce_additions.loc[
+                                ce_additions[
+                                    "CE Change OI"
+                                ].idxmax()
+                            ]
+
+                            st.metric(
+                                "Largest Call OI Addition",
+                                f"{ce_row['Strike']:,.0f}",
+                                f"+{ce_row['CE Change OI']:,.0f}"
+                            )
+
+                        else:
+                            st.info(
+                                "No positive Call OI change."
+                            )
+
+                    with col2:
+
+                        if not pe_additions.empty:
+
+                            pe_row = pe_additions.loc[
+                                pe_additions[
+                                    "PE Change OI"
+                                ].idxmax()
+                            ]
+
+                            st.metric(
+                                "Largest Put OI Addition",
+                                f"{pe_row['Strike']:,.0f}",
+                                f"+{pe_row['PE Change OI']:,.0f}"
+                            )
+
+                        else:
+                            st.info(
+                                "No positive Put OI change."
+                            )
+
+                    st.caption(
+                        "Support and resistance are potential OI-based "
+                        "levels, not guaranteed price barriers. OI changes "
+                        "are calculated against Upstox previous OI."
+                    )
+
+                    st.subheader("Complete Option Chain")
+
+                    st.dataframe(
+                        df,
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                    st.download_button(
+                        "Download Option Chain CSV",
+                        df.to_csv(index=False),
+                        f"{index_name.replace(' ', '_')}_option_chain.csv"
+                    )
+
+                else:
+                    st.warning(
+                        "Upstox returned an empty option chain."
+                    )
+
+            except Exception as ex:
+                st.error(
+                    f"Option-chain request failed: {ex}"
+                )
+
+    else:
+        st.info(
+            f"Tap Load {index_name} Expiries first."
+        )
+
 else:
-    st.info("Enter your token and tap Load NIFTY Expiries.")
+    st.info(
+        "Enter your Upstox access token in the sidebar."
+    )
 if entry>0 and stop>0:
     loss=max(0,entry-stop)*qty
     st.metric("Estimated loss at stop (before charges/slippage)",f"₹{loss:,.2f}")
