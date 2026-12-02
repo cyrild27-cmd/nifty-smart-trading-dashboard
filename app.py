@@ -127,7 +127,7 @@ if st.button("Fetch 5-Minute Candle Data") or token:
                   d["time"], utc=True
                 ).dt.tz_convert("Asia/Kolkata")
 
-                                d = d.drop_duplicates(
+                d = d.drop_duplicates(
                     subset=["time"],
                     keep="last"
                 )
