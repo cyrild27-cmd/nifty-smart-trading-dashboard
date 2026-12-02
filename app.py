@@ -41,30 +41,76 @@ if st.button("Fetch 5-Minute Candle Data") or token:
         try:
             encoded_key = candle_key.replace("|", "%7C").replace(" ", "%20")
 
-            to_date = date.today().isoformat()
-            from_date = (
-                date.today() - pd.Timedelta(days=25)
-            ).isoformat()
+                        today_ist = pd.Timestamp.now(
+                tz="Asia/Kolkata"
+            ).date()
 
-            url = (
-                f"https://api.upstox.com/v3/historical-candle/"
-                f"{encoded_key}/minutes/5/{to_date}/{from_date}"
-            )
+            to_date = today_ist.isoformat()
+
+            from_date = (
+                today_ist - pd.Timedelta(days=25)
+            ).isoformat()
 
             headers = {
                 "Accept": "application/json",
                 "Authorization": f"Bearer {token}"
             }
 
-            response = requests.get(
-                url,
+            # 1. FETCH HISTORICAL CANDLES
+
+            historical_url = (
+                f"https://api.upstox.com/v3/historical-candle/"
+                f"{encoded_key}/minutes/5/{to_date}/{from_date}"
+            )
+
+            historical_response = requests.get(
+                historical_url,
                 headers=headers,
                 timeout=30
             )
 
-            response.raise_for_status()
+            historical_response.raise_for_status()
 
-            candles = response.json().get("data", {}).get("candles", [])
+            historical_candles = (
+                historical_response.json()
+                .get("data", {})
+                .get("candles", [])
+            )
+
+            # 2. FETCH TODAY'S INTRADAY CANDLES
+
+            intraday_url = (
+                f"https://api.upstox.com/v3/historical-candle/"
+                f"intraday/{encoded_key}/minutes/5"
+            )
+
+            intraday_response = requests.get(
+                intraday_url,
+                headers=headers,
+                timeout=30
+            )
+
+            intraday_response.raise_for_status()
+
+            intraday_candles = (
+                intraday_response.json()
+                .get("data", {})
+                .get("candles", [])
+            )
+
+            # 3. COMBINE BOTH DATASETS
+
+            candles = historical_candles + intraday_candles
+
+            if intraday_candles:
+                st.success(
+                    f"Today's intraday candles received: "
+                    f"{len(intraday_candles)}"
+                )
+            else:
+                st.warning(
+                    "No current-day intraday candles received from Upstox."
+                )
 
             if not candles:
                 st.warning("No candle data returned by Upstox.")
@@ -81,7 +127,14 @@ if st.button("Fetch 5-Minute Candle Data") or token:
                   d["time"], utc=True
                 ).dt.tz_convert("Asia/Kolkata")
 
-                d = d.sort_values("time").reset_index(drop=True)
+                                d = d.drop_duplicates(
+                    subset=["time"],
+                    keep="last"
+                )
+
+                d = d.sort_values(
+                    "time"
+                ).reset_index(drop=True)
 
                 for col in ["open", "high", "low", "close", "volume"]:
                     d[col] = pd.to_numeric(d[col], errors="coerce")
