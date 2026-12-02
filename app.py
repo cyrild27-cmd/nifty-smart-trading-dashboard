@@ -41,7 +41,7 @@ if st.button("Fetch 5-Minute Candle Data") or token:
         try:
             encoded_key = candle_key.replace("|", "%7C").replace(" ", "%20")
 
-                        today_ist = pd.Timestamp.now(
+            today_ist = pd.Timestamp.now(
                 tz="Asia/Kolkata"
             ).date()
 
