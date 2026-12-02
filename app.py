@@ -673,6 +673,133 @@ if st.session_state.get("nifty_expiries"):
 
             if rows:
                 df = pd.DataFrame(rows)
+                                # OPTION CHAIN INTELLIGENCE
+
+                st.subheader("Option Chain Intelligence")
+
+                numeric_columns = [
+                    "Strike",
+                    "CE OI",
+                    "PE OI",
+                    "CE Change OI",
+                    "PE Change OI"
+                ]
+
+                for col in numeric_columns:
+                    df[col] = pd.to_numeric(
+                        df[col],
+                        errors="coerce"
+                    )
+
+                # Highest Call OI - Potential Resistance
+
+                ce_valid = df.dropna(subset=["CE OI"])
+
+                if not ce_valid.empty:
+                    max_ce = ce_valid.loc[
+                        ce_valid["CE OI"].idxmax()
+                    ]
+
+                    resistance = max_ce["Strike"]
+                    resistance_oi = max_ce["CE OI"]
+                else:
+                    resistance = None
+                    resistance_oi = 0
+
+                # Highest Put OI - Potential Support
+
+                pe_valid = df.dropna(subset=["PE OI"])
+
+                if not pe_valid.empty:
+                    max_pe = pe_valid.loc[
+                        pe_valid["PE OI"].idxmax()
+                    ]
+
+                    support = max_pe["Strike"]
+                    support_oi = max_pe["PE OI"]
+                else:
+                    support = None
+                    support_oi = 0
+
+                # Aggregate PCR
+
+                total_ce_oi = df["CE OI"].sum()
+                total_pe_oi = df["PE OI"].sum()
+
+                pcr = (
+                    total_pe_oi / total_ce_oi
+                    if total_ce_oi > 0
+                    else 0
+                )
+
+                col1, col2, col3 = st.columns(3)
+
+                with col1:
+                    st.metric(
+                        "Potential Support",
+                        f"{support:,.0f}" if support is not None else "N/A"
+                    )
+
+                with col2:
+                    st.metric(
+                        "Potential Resistance",
+                        f"{resistance:,.0f}" if resistance is not None else "N/A"
+                    )
+
+                with col3:
+                    st.metric(
+                        "Aggregate PCR",
+                        f"{pcr:.2f}"
+                    )
+
+                # Largest positive Call OI change
+
+                ce_additions = df[
+                    df["CE Change OI"] > 0
+                ]
+
+                pe_additions = df[
+                    df["PE Change OI"] > 0
+                ]
+
+                st.markdown("### Open Interest Changes")
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+                    if not ce_additions.empty:
+                        ce_row = ce_additions.loc[
+                            ce_additions["CE Change OI"].idxmax()
+                        ]
+
+                        st.metric(
+                            "Largest Call OI Addition",
+                            f"{ce_row['Strike']:,.0f}",
+                            f"+{ce_row['CE Change OI']:,.0f}"
+                        )
+                    else:
+                        st.info("No positive Call OI change.")
+
+                with col2:
+                    if not pe_additions.empty:
+                        pe_row = pe_additions.loc[
+                            pe_additions["PE Change OI"].idxmax()
+                        ]
+
+                        st.metric(
+                            "Largest Put OI Addition",
+                            f"{pe_row['Strike']:,.0f}",
+                            f"+{pe_row['PE Change OI']:,.0f}"
+                        )
+                    else:
+                        st.info("No positive Put OI change.")
+
+                st.caption(
+                    "Support and resistance are potential OI-based levels, "
+                    "not guaranteed price barriers. OI changes here are "
+                    "calculated against Upstox previous OI, not necessarily "
+                    "intraday changes."
+                )
                 st.dataframe(
                     df,
                     use_container_width=True,
