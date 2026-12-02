@@ -606,7 +606,7 @@ if st.button("Fetch BOTH NIFTY and BANK NIFTY Futures"):
                     "VWAP position is one indicator, not a trading instruction."
                 )
 
-st.subheader("3. Upstox NIFTY option chain")
+    st.subheader("3. Upstox NIFTY option chain")
 
 index_name = st.selectbox(
     "Select Trading Index",
