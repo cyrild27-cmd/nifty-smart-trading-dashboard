@@ -678,15 +678,6 @@ if token:
         except Exception as ex:
             st.error(f"Expiry request failed: {ex}")
 
-if st.session_state.get("nifty_expiries"):
-
-    expiry = st.selectbox(
-        "Select NIFTY expiry",
-        st.session_state["nifty_expiries"]
-    )
-
-    
-
 
 st.subheader("3. Upstox NIFTY / BANK NIFTY Option Chain")
 
