@@ -798,9 +798,17 @@ if st.session_state.get("nifty_expiries"):
                         "Potential Resistance",
                         f"{resistance:,.0f}" if resistance is not None else "N/A"
                     )
-
                 with col3:
+                    pass
+
+
 st.subheader("3. Upstox NIFTY / BANK NIFTY Option Chain")
+
+index_name = st.selectbox(
+    "Select Trading Index",
+    ["NIFTY 50", "BANK NIFTY"],
+    key="option_index_selector"
+)
 
 index_name = st.selectbox(
     "Select Trading Index",
