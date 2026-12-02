@@ -810,11 +810,7 @@ index_name = st.selectbox(
     key="option_index_selector"
 )
 
-index_name = st.selectbox(
-    "Select Trading Index",
-    ["NIFTY 50", "BANK NIFTY"],
-    key="option_index_selector"
-)
+
 
 instrument_key = {
     "NIFTY 50": "NSE_INDEX|Nifty 50",
