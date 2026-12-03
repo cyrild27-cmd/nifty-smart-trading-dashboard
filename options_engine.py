@@ -1,0 +1,378 @@
+import requests
+import pandas as pd
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+
+IST = ZoneInfo("Asia/Kolkata")
+
+OPTION_CONTRACT_URL = (
+    "https://api.upstox.com/v2/option/contract"
+)
+
+OPTION_CHAIN_URL = (
+    "https://api.upstox.com/v2/option/chain"
+)
+
+INDEX_KEYS = {
+    "NIFTY 50": "NSE_INDEX|Nifty 50",
+    "BANK NIFTY": "NSE_INDEX|Nifty Bank"
+}
+
+
+def get_headers(token):
+
+    if not token:
+        raise ValueError("Upstox access token is missing.")
+
+    return {
+        "Accept": "application/json",
+        "Authorization": f"Bearer {token}"
+    }
+
+
+def fetch_option_expiries(token, index_name):
+
+    if index_name not in INDEX_KEYS:
+        raise ValueError("Invalid index selected.")
+
+    response = requests.get(
+        OPTION_CONTRACT_URL,
+        headers=get_headers(token),
+        params={
+            "instrument_key": INDEX_KEYS[index_name]
+        },
+        timeout=30
+    )
+
+    response.raise_for_status()
+
+    result = response.json()
+
+    if result.get("status") != "success":
+        raise RuntimeError("Unable to fetch option contracts.")
+
+    contracts = result.get("data", [])
+
+    today = datetime.now(IST).date()
+
+    expiries = set()
+
+    for contract in contracts:
+
+        expiry = pd.to_datetime(
+            contract.get("expiry"),
+            errors="coerce"
+        )
+
+        if pd.isna(expiry):
+            continue
+
+        if expiry.date() >= today:
+            expiries.add(expiry.date())
+
+    if not expiries:
+        raise RuntimeError("No valid option expiry found.")
+
+    return sorted(expiries)
+
+
+def fetch_option_chain(token, index_name, expiry_date):
+
+    if index_name not in INDEX_KEYS:
+        raise ValueError("Invalid index selected.")
+
+    expiry_date = str(expiry_date)
+
+    response = requests.get(
+        OPTION_CHAIN_URL,
+        headers=get_headers(token),
+        params={
+            "instrument_key": INDEX_KEYS[index_name],
+            "expiry_date": expiry_date
+        },
+        timeout=30
+    )
+
+    response.raise_for_status()
+
+    result = response.json()
+
+    if result.get("status") != "success":
+        raise RuntimeError("Unable to fetch option chain.")
+
+    rows = result.get("data", [])
+
+    if not rows:
+        raise RuntimeError("Option chain is empty.")
+
+    return rows
+
+
+def safe_number(value):
+
+    try:
+        number = float(value)
+
+        if pd.isna(number):
+            return None
+
+        return number
+
+    except (TypeError, ValueError):
+        return None
+
+
+def get_option_side(option_data):
+
+    if not option_data:
+        return {}
+
+    market = option_data.get("market_data") or {}
+
+    greeks = option_data.get("option_greeks") or {}
+
+    return {
+        "instrument_key": option_data.get("instrument_key"),
+
+        "ltp": safe_number(market.get("ltp")),
+
+        "close_price": safe_number(
+            market.get("close_price")
+        ),
+
+        "volume": safe_number(market.get("volume")),
+
+        "oi": safe_number(market.get("oi")),
+
+        "prev_oi": safe_number(market.get("prev_oi")),
+
+        "bid_price": safe_number(market.get("bid_price")),
+
+        "ask_price": safe_number(market.get("ask_price")),
+
+        "delta": safe_number(greeks.get("delta")),
+
+        "gamma": safe_number(greeks.get("gamma")),
+
+        "theta": safe_number(greeks.get("theta")),
+
+        "vega": safe_number(greeks.get("vega")),
+
+        "iv": safe_number(greeks.get("iv")),
+
+        "pop": safe_number(greeks.get("pop"))
+    }
+
+
+def analyse_option_chain(rows):
+
+    records = []
+
+    for row in rows:
+
+        call = get_option_side(
+            row.get("call_options")
+        )
+
+        put = get_option_side(
+            row.get("put_options")
+        )
+
+        call_oi = call.get("oi") or 0
+        put_oi = put.get("oi") or 0
+
+        call_prev = call.get("prev_oi")
+        put_prev = put.get("prev_oi")
+
+        call_change = (
+            call_oi - call_prev
+            if call_prev is not None
+            else None
+        )
+
+        put_change = (
+            put_oi - put_prev
+            if put_prev is not None
+            else None
+        )
+
+        records.append({
+
+            "strike": safe_number(
+                row.get("strike_price")
+            ),
+
+            "spot": safe_number(
+                row.get("underlying_spot_price")
+            ),
+
+            "expiry": row.get("expiry"),
+
+            "PCR": safe_number(row.get("pcr")),
+
+            "CE_LTP": call.get("ltp"),
+
+            "PE_LTP": put.get("ltp"),
+
+            "CE_OI": call_oi,
+
+            "PE_OI": put_oi,
+
+            "CE_Prev_OI": call_prev,
+
+            "PE_Prev_OI": put_prev,
+
+            "CE_Change_OI": call_change,
+
+            "PE_Change_OI": put_change,
+
+            "CE_Volume": call.get("volume"),
+
+            "PE_Volume": put.get("volume"),
+
+            "CE_IV": call.get("iv"),
+
+            "PE_IV": put.get("iv"),
+
+            "CE_Delta": call.get("delta"),
+
+            "PE_Delta": put.get("delta"),
+
+            "CE_Gamma": call.get("gamma"),
+
+            "PE_Gamma": put.get("gamma"),
+
+            "CE_Theta": call.get("theta"),
+
+            "PE_Theta": put.get("theta"),
+
+            "CE_Vega": call.get("vega"),
+
+            "PE_Vega": put.get("vega"),
+
+            "CE_POP": call.get("pop"),
+
+            "PE_POP": put.get("pop"),
+
+            "CE_Bid": call.get("bid_price"),
+
+            "CE_Ask": call.get("ask_price"),
+
+            "PE_Bid": put.get("bid_price"),
+
+            "PE_Ask": put.get("ask_price")
+
+        })
+
+    df = pd.DataFrame(records)
+
+    df = df.dropna(subset=["strike"])
+
+    df = df.sort_values("strike").reset_index(drop=True)
+
+    if df.empty:
+        raise RuntimeError("No valid option strikes found.")
+
+    return df
+
+
+def calculate_option_intelligence(df):
+
+    if df is None or df.empty:
+        raise ValueError("Option chain data is empty.")
+
+    df = df.copy()
+
+    total_ce_oi = df["CE_OI"].fillna(0).sum()
+
+    total_pe_oi = df["PE_OI"].fillna(0).sum()
+
+    if total_ce_oi > 0:
+        aggregate_pcr = total_pe_oi / total_ce_oi
+    else:
+        aggregate_pcr = None
+
+    # Potential resistance: highest Call OI
+    ce_index = df["CE_OI"].fillna(0).idxmax()
+
+    resistance = df.loc[ce_index, "strike"]
+
+    # Potential support: highest Put OI
+    pe_index = df["PE_OI"].fillna(0).idxmax()
+
+    support = df.loc[pe_index, "strike"]
+
+    # Maximum Pain calculation
+    strikes = df["strike"].tolist()
+
+    max_pain = None
+
+    if total_ce_oi + total_pe_oi > 0:
+
+        payout_values = []
+
+        for settlement in strikes:
+
+            call_payout = (
+                df["CE_OI"].fillna(0)
+                * (settlement - df["strike"]).clip(lower=0)
+            ).sum()
+
+            put_payout = (
+                df["PE_OI"].fillna(0)
+                * (df["strike"] - settlement).clip(lower=0)
+            ).sum()
+
+            payout_values.append(
+                call_payout + put_payout
+            )
+
+        max_pain = strikes[
+            payout_values.index(min(payout_values))
+        ]
+
+    return {
+
+        "total_ce_oi": float(total_ce_oi),
+
+        "total_pe_oi": float(total_pe_oi),
+
+        "aggregate_pcr": aggregate_pcr,
+
+        "potential_support": float(support),
+
+        "potential_resistance": float(resistance),
+
+        "max_pain": (
+            float(max_pain)
+            if max_pain is not None
+            else None
+        )
+
+    }
+
+
+def fetch_complete_option_analysis(
+    token,
+    index_name,
+    expiry_date
+):
+
+    rows = fetch_option_chain(
+        token,
+        index_name,
+        expiry_date
+    )
+
+    df = analyse_option_chain(rows)
+
+    intelligence = calculate_option_intelligence(df)
+
+    return {
+        "index_name": index_name,
+        "expiry": str(expiry_date),
+        "option_chain": df,
+        "intelligence": intelligence
+    }
