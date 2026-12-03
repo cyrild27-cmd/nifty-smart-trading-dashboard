@@ -1,0 +1,348 @@
+import requests
+import pandas as pd
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from market_data import fetch_candle_data
+
+
+IST = ZoneInfo("Asia/Kolkata")
+
+FUTURES_SEARCH_URL = (
+    "https://api.upstox.com/v2/instruments/search"
+)
+
+
+INDEX_SEARCH = {
+    "NIFTY 50": "NIFTY",
+    "BANK NIFTY": "BANKNIFTY"
+}
+
+
+def find_nearest_futures_contract(token, index_name):
+
+    """
+    Find the nearest unexpired NSE futures contract.
+    """
+
+    if index_name not in INDEX_SEARCH:
+        raise ValueError("Invalid trading index selected.")
+
+    headers = {
+        "Accept": "application/json",
+        "Authorization": f"Bearer {token}"
+    }
+
+    params = {
+        "query": INDEX_SEARCH[index_name],
+        "exchanges": "NSE",
+        "segments": "FO",
+        "instrument_types": "FUT",
+        "page_number": 1,
+        "records": 30
+    }
+
+    response = requests.get(
+        FUTURES_SEARCH_URL,
+        headers=headers,
+        params=params,
+        timeout=30
+    )
+
+    response.raise_for_status()
+
+    result = response.json()
+
+    if result.get("status") != "success":
+        raise RuntimeError("Futures contract search failed.")
+
+    contracts = result.get("data", [])
+
+    today = datetime.now(IST).date()
+
+    valid_contracts = []
+
+    for contract in contracts:
+
+        if contract.get("instrument_type") != "FUT":
+            continue
+
+        underlying = str(
+            contract.get("underlying_symbol", "")
+        ).upper()
+
+        expected = INDEX_SEARCH[index_name]
+
+        if underlying != expected:
+            continue
+
+        expiry_value = contract.get("expiry")
+
+        if not expiry_value:
+            continue
+
+        expiry = pd.to_datetime(
+            expiry_value,
+            errors="coerce"
+        )
+
+        if pd.isna(expiry):
+            continue
+
+        if expiry.date() < today:
+            continue
+
+        if not contract.get("instrument_key"):
+            continue
+
+        contract["expiry_date"] = expiry.date()
+
+        valid_contracts.append(contract)
+
+    if not valid_contracts:
+        raise RuntimeError(
+            f"No valid {index_name} futures contract found."
+        )
+
+    # Select nearest unexpired contract
+    valid_contracts.sort(
+        key=lambda x: x["expiry_date"]
+    )
+
+    return valid_contracts[0]
+
+
+def classify_futures_position(
+    price_change,
+    oi_change
+):
+
+    """
+    Classify futures positioning using price and OI changes.
+    """
+
+    if pd.isna(oi_change) or pd.isna(price_change):
+        return "OI DATA UNAVAILABLE"
+
+    if oi_change > 0 and price_change > 0:
+        return "LONG BUILD-UP"
+
+    elif oi_change > 0 and price_change < 0:
+        return "SHORT BUILD-UP"
+
+    elif oi_change < 0 and price_change > 0:
+        return "SHORT COVERING"
+
+    elif oi_change < 0 and price_change < 0:
+        return "LONG UNWINDING"
+
+    return "NEUTRAL"
+
+
+def analyse_futures_candles(df):
+
+    """
+    Calculate futures price, VWAP, volume and OI intelligence.
+    """
+
+    if df is None or df.empty:
+        raise ValueError("No futures candle data available.")
+
+    df = df.copy()
+
+    required = [
+        "time",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "oi"
+    ]
+
+    for col in required:
+        if col not in df.columns:
+            raise ValueError(
+                f"Missing futures column: {col}"
+            )
+
+    df["time"] = pd.to_datetime(
+        df["time"],
+        errors="coerce"
+    )
+
+    for col in [
+        "high",
+        "low",
+        "close",
+        "volume",
+        "oi"
+    ]:
+        df[col] = pd.to_numeric(
+            df[col],
+            errors="coerce"
+        )
+
+    df = df.dropna(
+        subset=["time", "high", "low", "close"]
+    )
+
+    df = df.sort_values("time").reset_index(drop=True)
+
+    if len(df) < 2:
+        raise ValueError(
+            "At least two futures candles are required."
+        )
+
+    latest = df.iloc[-1]
+    previous = df.iloc[-2]
+
+    # Price change
+    price_change = (
+        latest["close"] - previous["close"]
+    )
+
+    # Open Interest change
+    latest_oi = latest["oi"]
+    previous_oi = previous["oi"]
+
+    if (
+        pd.notna(latest_oi)
+        and pd.notna(previous_oi)
+        and latest_oi > 0
+        and previous_oi > 0
+    ):
+        oi_change = latest_oi - previous_oi
+
+        oi_change_percent = (
+            oi_change / previous_oi
+        ) * 100
+
+    else:
+        oi_change = None
+        oi_change_percent = None
+
+    # Volume
+    latest_volume = latest["volume"]
+
+    if pd.isna(latest_volume):
+        latest_volume = 0
+
+    # VWAP calculation for latest trading session
+    df["trading_date"] = df["time"].dt.date
+
+    latest_date = df["trading_date"].iloc[-1]
+
+    session = df[
+        df["trading_date"] == latest_date
+    ].copy()
+
+    session["volume"] = (
+        session["volume"].fillna(0).clip(lower=0)
+    )
+
+    typical_price = (
+        session["high"]
+        + session["low"]
+        + session["close"]
+    ) / 3
+
+    total_volume = session["volume"].sum()
+
+    if total_volume > 0:
+
+        vwap = (
+            typical_price * session["volume"]
+        ).sum() / total_volume
+
+    else:
+        vwap = None
+
+    # Position classification
+    market_signal = classify_futures_position(
+        price_change,
+        oi_change
+    )
+
+    # Price versus VWAP
+    if vwap is None:
+        vwap_position = "VWAP UNAVAILABLE"
+
+    elif latest["close"] > vwap:
+        vwap_position = "ABOVE VWAP"
+
+    elif latest["close"] < vwap:
+        vwap_position = "BELOW VWAP"
+
+    else:
+        vwap_position = "AT VWAP"
+
+    return {
+        "price": float(latest["close"]),
+        "price_change": float(price_change),
+        "volume": float(latest_volume),
+        "oi": (
+            float(latest_oi)
+            if pd.notna(latest_oi)
+            else None
+        ),
+        "oi_change": oi_change,
+        "oi_change_percent": oi_change_percent,
+        "vwap": vwap,
+        "vwap_position": vwap_position,
+        "market_signal": market_signal,
+        "latest_time": latest["time"],
+        "session_date": latest_date,
+        "candles": df
+    }
+
+
+def fetch_futures_analysis(
+    token,
+    index_name,
+    interval=5,
+    lookback_days=25
+):
+
+    """
+    Complete futures analysis for NIFTY or BANK NIFTY.
+    """
+
+    if not token:
+        raise ValueError(
+            "Please enter your Upstox access token."
+        )
+
+    # 1. Find nearest valid futures contract
+    contract = find_nearest_futures_contract(
+        token,
+        index_name
+    )
+
+    instrument_key = contract["instrument_key"]
+
+    # 2. Fetch futures candles
+    candles = fetch_candle_data(
+        token=token,
+        instrument_key=instrument_key,
+        interval=interval,
+        lookback_days=lookback_days
+    )
+
+    # 3. Analyse futures data
+    analysis = analyse_futures_candles(candles)
+
+    # 4. Add contract details
+    analysis["index_name"] = index_name
+
+    analysis["trading_symbol"] = (
+        contract.get("trading_symbol", "Unavailable")
+    )
+
+    analysis["instrument_key"] = instrument_key
+
+    analysis["expiry"] = contract["expiry_date"]
+
+    analysis["lot_size"] = contract.get("lot_size")
+
+    return analysis
