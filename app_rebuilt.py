@@ -255,13 +255,17 @@ if df is not None and not df.empty:
         show_metric("Latest Price", latest.get("close"))
 
     with col2:
-        show_metric("Volume", latest.get("volume"))
+        index_volume = safe_number(latest.get("volume"))
+        if index_volume is None or index_volume <= 0:
+            st.metric("Index Volume", "Not provided")
+        else:
+            st.metric("Index Volume", f"{index_volume:,.0f}")
 
     with col3:
         show_metric("RSI 14", latest.get("rsi14"))
 
     with col4:
-        show_metric("VWAP", latest.get("vwap"))
+        show_metric("Index VWAP", latest.get("vwap"))
 
     if "time" in df.columns:
         st.caption(
@@ -368,7 +372,7 @@ if st.button(
 
     else:
 
-        for name in ["NIFTY", "BANKNIFTY"]:
+        for name in ["NIFTY 50", "BANK NIFTY"]:
 
             try:
                 result = futures_engine.fetch_futures_analysis(
@@ -395,6 +399,12 @@ if futures_data:
         if not isinstance(result, dict):
             st.warning("Unexpected futures result format.")
             continue
+
+        if result.get("trading_symbol"):
+            st.caption(
+                f"Contract: {result.get('trading_symbol')} | Expiry: "
+                f"{result.get('expiry', 'Unavailable')}"
+            )
 
         analysis = result.get("analysis", result)
 
@@ -435,8 +445,8 @@ if futures_data:
         st.info(str(signal))
 
         chart = result.get(
-            "data",
-            analysis.get("data")
+            "candles",
+            result.get("data", analysis.get("data"))
         )
 
         if isinstance(chart, pd.DataFrame) and not chart.empty:
@@ -715,11 +725,19 @@ if df is not None and not df.empty:
 
         try:
 
-            regime = regime_engine.detect_market_regime(df)
-
-            st.write("Market regime result:")
-
-            st.json(regime)
+            regime_result = regime_engine.detect_market_regime(df)
+            regime = regime_result.get("analysis", {})
+            st.subheader(regime.get("regime", "REGIME UNAVAILABLE"))
+            st.write(
+                f"Direction: {regime.get('direction', 'UNKNOWN')} | "
+                f"Trend strength: {regime.get('trend_strength', 'UNKNOWN')} | "
+                f"Volatility: {regime.get('volatility', 'UNKNOWN')} | "
+                f"Confidence: {regime.get('confidence', 'UNKNOWN')}"
+            )
+            if regime.get("reasons"):
+                for reason in regime["reasons"]:
+                    st.write(f"• {reason}")
+            st.json(regime.get("indicators", {}))
 
         except Exception as ex:
             st.warning(
@@ -743,11 +761,28 @@ if df is not None and not df.empty:
 
     if multi_engine is not None:
 
-        st.info(
-            "Multi-timeframe engine loaded. "
-            "Its analysis interface will be connected "
-            "after verification."
-        )
+        try:
+            mtf_result = multi_engine.analyse_multi_timeframe(df)
+            combined = mtf_result.get("combined", {})
+            st.subheader(combined.get("overall_signal", "Unavailable"))
+            st.write(
+                f"Bullish timeframes: {combined.get('bullish_timeframes', 0)} | "
+                f"Bearish timeframes: {combined.get('bearish_timeframes', 0)} | "
+                f"Valid timeframes: {combined.get('valid_timeframes', 0)}"
+            )
+            mtf_rows = []
+            for timeframe, item in mtf_result.get("timeframes", {}).items():
+                mtf_rows.append({
+                    "Timeframe": timeframe,
+                    "Signal": item.get("signal"),
+                    "Bullish score": item.get("bullish_score"),
+                    "Bearish score": item.get("bearish_score"),
+                    "Candles": item.get("candles")
+                })
+            if mtf_rows:
+                st.dataframe(pd.DataFrame(mtf_rows), use_container_width=True, hide_index=True)
+        except Exception as ex:
+            st.warning(f"Multi-timeframe analysis unavailable: {ex}")
 
     else:
         st.warning("Multi-timeframe module unavailable.")
@@ -768,29 +803,35 @@ if df is not None and not df.empty:
 
         try:
 
-            futures_result = futures_data.get(
-                "NIFTY"
-                if index_name == "NIFTY 50"
-                else "BANKNIFTY"
-            )
+            futures_result = futures_data.get(index_name)
 
             option_result = st.session_state[
                 "option_data"
             ].get(option_index)
 
+            signal_risk_estimate = (
+                max(0, entry - stop) * quantity
+                if entry > 0 and stop > 0 and quantity > 0
+                else None
+            )
+            risk_ok = (
+                signal_risk_estimate is not None
+                and signal_risk_estimate > 0
+                and signal_risk_estimate <= risk_limit
+            )
             signal = signal_engine.generate_signal(
                 df,
                 futures_result=futures_result,
                 options_result=option_result,
-                risk_ok=True,
+                risk_ok=risk_ok,
                 max_data_age_minutes=20
             )
 
             if isinstance(signal, dict):
 
                 label = signal.get(
-                    "signal",
-                    signal.get("decision", "WAIT")
+                    "status",
+                    signal.get("signal", signal.get("decision", "WAIT"))
                 )
 
                 st.subheader(str(label))
@@ -863,10 +904,22 @@ if entry > 0 and stop > 0:
             )
 
     if risk_engine is not None:
-        st.caption(
-            "Risk engine loaded. Advanced position sizing "
-            "will be connected after interface verification."
-        )
+        try:
+            sizing = risk_engine.calculate_position_size(
+                entry_price=entry,
+                stop_loss=stop,
+                max_risk=risk_limit,
+                lot_size=1,
+                side="LONG",
+                max_quantity=int(quantity)
+            )
+            st.write(
+                f"Risk-engine quantity estimate: {sizing.get('quantity', 0)} "
+                f"| Estimated risk: ₹{sizing.get('estimated_loss', 0):,.2f}"
+            )
+            st.caption(sizing.get("message", ""))
+        except Exception as ex:
+            st.caption(f"Advanced risk calculation unavailable: {ex}")
 
 else:
     st.info(
@@ -881,16 +934,55 @@ else:
 
 st.header("9. Paper Trading")
 
-if paper_engine is not None:
-
-    st.info(
-        "Paper-trading engine detected. "
-        "Trade creation and closure will be enabled "
-        "after verifying its exact function arguments."
-    )
-
+if paper_engine is not None and journal_engine is not None:
+    try:
+        journal_engine.initialize_database()
+        paper_side = st.selectbox("Paper Trade Side", ["LONG", "SHORT"], key="paper_trade_side")
+        with st.form("paper_trade_form"):
+            st.caption("Simulation only — this form never sends an order to Upstox.")
+            p1, p2, p3 = st.columns(3)
+            with p1:
+                paper_symbol = st.text_input("Symbol / Contract", value=index_name)
+            with p2:
+                paper_entry = st.number_input("Paper Entry Price", min_value=0.01, value=100.0, step=0.05)
+                paper_qty = st.number_input("Paper Quantity", min_value=1, value=1, step=1)
+            with p3:
+                paper_stop = st.number_input("Paper Stop Loss", min_value=0.01, value=(95.0 if paper_side == "LONG" else 105.0), step=0.05)
+                paper_target = st.number_input("Paper Target", min_value=0.01, value=(110.0 if paper_side == "LONG" else 90.0), step=0.05)
+            paper_notes = st.text_input("Trade notes (optional)")
+            create_paper = st.form_submit_button("Create Simulated Trade")
+        if create_paper:
+            trade = paper_engine.create_paper_trade(
+                symbol=paper_symbol, instrument_type="INDEX / OPTION / FUTURE",
+                side=paper_side, entry_price=paper_entry, quantity=int(paper_qty),
+                stop_loss=paper_stop, target_price=paper_target, notes=paper_notes
+            )
+            journal_engine.save_trade(trade)
+            st.success(f"Paper trade {trade['trade_id']} saved.")
+            st.rerun()
+        saved_trades = journal_engine.get_all_trades()
+        if saved_trades:
+            st.dataframe(pd.DataFrame(saved_trades), use_container_width=True, hide_index=True)
+            open_trades = [t for t in saved_trades if str(t.get("status", "")).upper() == "OPEN"]
+            if open_trades:
+                trade_ids = [t["trade_id"] for t in open_trades]
+                selected_trade_id = st.selectbox("Select open trade to close", trade_ids)
+                exit_price = st.number_input("Paper Exit Price", min_value=0.01, value=100.0, step=0.05, key="paper_exit_price")
+                if st.button("Close Selected Paper Trade"):
+                    selected_trade = next(t for t in open_trades if t["trade_id"] == selected_trade_id)
+                    closed_trade = paper_engine.close_paper_trade(selected_trade, exit_price)
+                    journal_engine.save_trade(closed_trade)
+                    st.success(f"Paper trade {selected_trade_id} closed.")
+                    st.rerun()
+            csv_data = journal_engine.export_journal_csv()
+            if csv_data:
+                st.download_button("Download Trade Journal CSV", csv_data, "paper_trade_journal.csv", mime="text/csv")
+        else:
+            st.info("No paper trades recorded yet.")
+    except Exception as ex:
+        st.warning(f"Paper-trading / journal operation unavailable: {ex}")
 else:
-    st.warning("Paper-trading engine unavailable.")
+    st.warning("Paper-trading or journal module unavailable.")
 
 
 # =========================================================
@@ -900,13 +992,30 @@ else:
 st.header("10. Strategy Backtesting")
 
 if backtest_engine is not None:
-
-    st.info(
-        "Backtesting engine detected. "
-        "Historical strategy testing will be connected "
-        "after verifying its function interface."
-    )
-
+    st.caption("Runs a simplified historical test on the currently loaded index candles. Results are hypothetical, not a forecast.")
+    if st.button("Run Strategy Backtest", use_container_width=True):
+        if df is None or df.empty:
+            st.warning("Load market candles first.")
+        else:
+            try:
+                backtest = backtest_engine.run_backtest(
+                    df, initial_capital=100000, risk_per_trade=1.0,
+                    reward_risk=2.0, atr_multiplier=2.0,
+                    brokerage_per_order=20, slippage_points=0.5, allow_short=True
+                )
+                b1, b2, b3, b4 = st.columns(4)
+                b1.metric("Net P&L", f"₹{backtest['net_profit']:,.2f}")
+                b2.metric("Return", f"{backtest['return_percent']:.2f}%")
+                b3.metric("Trades", backtest["total_trades"])
+                b4.metric("Win Rate", f"{backtest['win_rate']:.1f}%")
+                st.metric("Maximum Drawdown", f"₹{backtest['max_drawdown']:,.2f}")
+                if not backtest["equity_curve"].empty:
+                    st.line_chart(backtest["equity_curve"].set_index("time")["equity"])
+                if not backtest["trades"].empty:
+                    st.dataframe(backtest["trades"], use_container_width=True, hide_index=True)
+                st.info("Backtest assumptions: next-candle-open entry, stop-first if stop and target occur in one candle, configured brokerage and slippage. Taxes, exchange charges, impact and lot rules are not fully modelled.")
+            except Exception as ex:
+                st.warning(f"Backtest could not run: {ex}")
 else:
     st.warning("Backtesting engine unavailable.")
 
@@ -918,13 +1027,17 @@ else:
 st.header("11. Trade Journal")
 
 if journal_engine is not None:
-
-    st.info(
-        "Trade journal module detected. "
-        "Database and trade-record operations "
-        "will be connected after verification."
-    )
-
+    try:
+        journal_engine.initialize_database()
+        summary = journal_engine.get_journal_summary()
+        j1, j2, j3, j4 = st.columns(4)
+        j1.metric("Total Trades", summary.get("total_trades", 0))
+        j2.metric("Open Trades", summary.get("open_trades", 0))
+        j3.metric("Closed Trades", summary.get("closed_trades", 0))
+        j4.metric("Realised Net P&L", f"₹{summary.get('net_pnl', 0):,.2f}")
+        st.caption("Important: Streamlit Cloud local storage may be reset during rebuilds or environment replacement. Download the journal CSV regularly; this is not permanent cloud storage.")
+    except Exception as ex:
+        st.warning(f"Trade journal unavailable: {ex}")
 else:
     st.warning("Trade journal module unavailable.")
 
@@ -935,16 +1048,19 @@ else:
 
 st.header("12. Performance Analytics")
 
-if performance_engine is not None:
-
-    st.info(
-        "Performance engine detected. "
-        "Trade statistics will be connected "
-        "after journal integration."
-    )
-
+if performance_engine is not None and journal_engine is not None:
+    try:
+        all_journal_trades = journal_engine.get_all_trades()
+        metrics = performance_engine.calculate_performance(all_journal_trades)
+        p1, p2, p3, p4 = st.columns(4)
+        p1.metric("Closed Trades", metrics.get("total_trades", 0))
+        p2.metric("Win Rate", f"{metrics.get('win_rate', 0):.1f}%")
+        p3.metric("Net Profit", f"₹{metrics.get('net_profit', 0):,.2f}")
+        p4.metric("Profit Factor", f"{metrics.get('profit_factor', 0):.2f}")
+    except Exception as ex:
+        st.warning(f"Performance analytics unavailable: {ex}")
 else:
-    st.warning("Performance engine unavailable.")
+    st.warning("Performance or journal module unavailable.")
 
 
 # =========================================================
@@ -970,12 +1086,20 @@ if df is not None and not df.empty:
         )
 
     if quality_engine is not None:
-
-        st.info(
-            "Data-quality engine detected. "
-            "Detailed validation will be connected "
-            "after interface verification."
-        )
+        try:
+            quality = quality_engine.check_data_quality(
+                df, max_age_minutes=20, expected_interval_minutes=5
+            )
+            st.metric(
+                "Data Quality",
+                f"{quality.get('status', 'UNKNOWN')} — {quality.get('score', 0)}/100"
+            )
+            for issue in quality.get("issues", []):
+                st.warning(issue)
+            for warning in quality.get("warnings", []):
+                st.caption(warning)
+        except Exception as ex:
+            st.warning(f"Data-quality check unavailable: {ex}")
 
 else:
     st.warning("No market data available for quality checks.")
