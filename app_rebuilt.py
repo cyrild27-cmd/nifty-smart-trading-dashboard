@@ -1088,7 +1088,8 @@ if df is not None and not df.empty:
     if quality_engine is not None:
         try:
             quality = quality_engine.check_data_quality(
-                df, max_age_minutes=20, expected_interval_minutes=5
+                df, max_age_minutes=20, expected_interval_minutes=5,
+                instrument_type="index"
             )
             st.metric(
                 "Data Quality",
