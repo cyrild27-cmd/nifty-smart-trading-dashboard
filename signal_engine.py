@@ -175,65 +175,40 @@ def evaluate_technical(df):
 # -----------------------------------------
 
 def evaluate_futures(futures_result):
-
-    result = {
-        "score": 0,
-        "available": False,
-        "reasons": [],
-        "warnings": []
-    }
-
-    if not futures_result:
-        result["warnings"].append(
-            "Futures data unavailable."
-        )
+    result = {"score": 0, "available": False, "reasons": [], "warnings": []}
+    if not futures_result or not isinstance(futures_result, dict):
+        result["warnings"].append("Futures data unavailable.")
         return result
 
-    # Support either a nested analysis dictionary
-    # or a direct analysis dictionary.
-    data = futures_result.get(
-        "analysis",
-        futures_result
-    )
-
+    # The futures engine currently returns its analysis dictionary directly.
+    # Also accept wrapped forms for compatibility with older app versions.
+    data = futures_result.get("analysis", futures_result.get("intelligence", futures_result))
     if not isinstance(data, dict):
-        result["warnings"].append(
-            "Invalid futures analysis format."
-        )
+        result["warnings"].append("Invalid futures analysis format.")
         return result
 
-    signal = str(
-        data.get("market_signal", "")
-    ).upper()
+    signal = str(data.get("market_signal") or data.get("signal") or "").upper().strip()
+    if not signal:
+        price_change = safe_float(data.get("price_change"))
+        oi_change = safe_float(data.get("oi_change"))
+        if price_change is not None and oi_change is not None:
+            if oi_change > 0 and price_change > 0: signal = "LONG BUILD-UP"
+            elif oi_change > 0 and price_change < 0: signal = "SHORT BUILD-UP"
+            elif oi_change < 0 and price_change > 0: signal = "SHORT COVERING"
+            elif oi_change < 0 and price_change < 0: signal = "LONG UNWINDING"
+            else: signal = "NEUTRAL"
 
-    score_map = {
-        "LONG BUILD-UP": 2,
-        "SHORT COVERING": 1,
-        "SHORT BUILD-UP": -2,
-        "LONG UNWINDING": -1
-    }
-
+    score_map = {"LONG BUILD-UP": 2, "SHORT COVERING": 1,
+                 "SHORT BUILD-UP": -2, "LONG UNWINDING": -1}
     if signal in score_map:
-
         result["score"] = score_map[signal]
         result["available"] = True
-
-        result["reasons"].append(
-            "Futures signal: " + signal
-        )
-
+        result["reasons"].append("Futures signal: " + signal)
     elif signal == "NEUTRAL":
-
         result["available"] = True
-        result["reasons"].append(
-            "Futures positioning is neutral."
-        )
-
+        result["reasons"].append("Futures positioning is neutral.")
     else:
-        result["warnings"].append(
-            "Futures positioning signal unavailable."
-        )
-
+        result["warnings"].append("Futures positioning signal unavailable; check futures data and OI.")
     return result
 
 
@@ -242,72 +217,46 @@ def evaluate_futures(futures_result):
 # -----------------------------------------
 
 def evaluate_options(options_result):
-
-    result = {
-        "score": 0,
-        "available": False,
-        "reasons": [],
-        "warnings": []
-    }
-
-    if not options_result:
-        result["warnings"].append(
-            "Options data unavailable."
-        )
+    result = {"score": 0, "available": False, "reasons": [], "warnings": []}
+    if not options_result or not isinstance(options_result, dict):
+        result["warnings"].append("Options data unavailable.")
         return result
 
-    intelligence = options_result.get(
-        "intelligence",
-        {}
-    )
-
+    intelligence = options_result.get("intelligence", {})
     if not isinstance(intelligence, dict):
-        result["warnings"].append(
-            "Invalid options intelligence format."
-        )
-        return result
+        intelligence = {}
+    pcr = safe_float(intelligence.get("aggregate_pcr", options_result.get("aggregate_pcr")))
 
-    pcr = safe_float(
-        intelligence.get("aggregate_pcr")
-    )
+    # Support the option-chain dataframe format stored by app_rebuilt.py.
+    chain = options_result.get("data", options_result.get("option_chain"))
+    if pcr is None and isinstance(chain, pd.DataFrame) and not chain.empty:
+        ce_col = next((c for c in ["CE OI", "CE_OI"] if c in chain.columns), None)
+        pe_col = next((c for c in ["PE OI", "PE_OI"] if c in chain.columns), None)
+        if ce_col and pe_col:
+            ce = pd.to_numeric(chain[ce_col], errors="coerce").fillna(0).sum()
+            pe = pd.to_numeric(chain[pe_col], errors="coerce").fillna(0).sum()
+            pcr = float(pe / ce) if ce > 0 else None
 
     if pcr is None:
-        result["warnings"].append(
-            "Aggregate PCR unavailable."
-        )
+        result["warnings"].append("Aggregate PCR unavailable; option-chain data not yet loaded or invalid.")
         return result
 
     result["available"] = True
-
     if pcr >= 1.20:
-        result["score"] += 2
-        result["reasons"].append(
-            "High aggregate PCR: bullish positioning evidence."
-        )
-
+        result["score"] = 2
+        result["reasons"].append("High aggregate PCR: bullish positioning evidence.")
     elif pcr >= 1.00:
-        result["score"] += 1
-        result["reasons"].append(
-            "Aggregate PCR shows mild bullish positioning."
-        )
-
+        result["score"] = 1
+        result["reasons"].append("Aggregate PCR shows mild bullish positioning.")
     elif pcr <= 0.80:
-        result["score"] -= 2
-        result["reasons"].append(
-            "Low aggregate PCR: bearish positioning evidence."
-        )
-
+        result["score"] = -2
+        result["reasons"].append("Low aggregate PCR: bearish positioning evidence.")
     elif pcr < 1.00:
-        result["score"] -= 1
-        result["reasons"].append(
-            "Aggregate PCR shows mild bearish positioning."
-        )
-
+        result["score"] = -1
+        result["reasons"].append("Aggregate PCR shows mild bearish positioning.")
     else:
-        result["reasons"].append(
-            "Aggregate PCR is neutral."
-        )
-
+        result["reasons"].append("Aggregate PCR is neutral.")
+    result["aggregate_pcr"] = pcr
     return result
 
 

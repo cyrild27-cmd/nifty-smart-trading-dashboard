@@ -58,3 +58,15 @@ Install dependencies from `requirements.txt`. The application uses Python 3.9+ f
 ## Security
 
 Never commit an Upstox access token. If a token has ever been committed to a public or shared repository, revoke it with Upstox and generate a new one.
+
+## December 2026 integration and chart/news update
+
+- Combined Trading Intelligence now accepts the futures engine's direct result format and legacy wrapped formats.
+- Options evaluation can read the stored option-chain dataframe and calculate aggregate PCR if the precomputed field is absent.
+- Combined panel displays a compact availability status for Technical, Futures and Options engines.
+- Index charts support 5-minute, 15-minute, 30-minute and Daily views. Where Plotly is installed, charts render as candlesticks with EMA overlays. Resampled views are derived from the loaded 5-minute candle history.
+- Futures charts use candlesticks where OHLC data is available.
+- Market News & Global Events uses Google News RSS search feeds. Headlines retain publisher attribution and original links. They are not trading signals and are not proof of market impact.
+- Historical candle charts are not live WebSocket charts. News refresh is manual. No order placement is included.
+
+Deploy `app_rebuilt.py` as the Streamlit main file. Install dependencies from `requirements.txt`.

@@ -3,6 +3,10 @@ import pandas as pd
 import numpy as np
 import requests
 import importlib
+try:
+    import plotly.graph_objects as go
+except Exception:
+    go = None
 from datetime import date
 from zoneinfo import ZoneInfo
 
@@ -52,6 +56,7 @@ paper_engine = load_module("Paper_trading")
 backtest_engine = load_module("Backtesting_Engine")
 journal_engine = load_module("trade_journal")
 performance_engine = load_module("performance_engine")
+news_engine = load_module("market_news")
 
 
 # =========================================================
@@ -300,21 +305,45 @@ if df is not None and not df.empty:
 
     if indicator_columns:
 
-        st.subheader("Price and Indicator Chart")
-
-        chart_df = df.copy()
-
-        if "time" in chart_df.columns:
-            chart_df = chart_df.set_index("time")
-
-        st.line_chart(
-            chart_df[
-                ["close"] + [
-                    c for c in indicator_columns
-                    if c != "close"
-                ]
-            ]
+        chart_interval = st.selectbox(
+            "Chart timeframe", ["5 minutes", "15 minutes", "30 minutes", "Daily"],
+            key=f"chart_interval_{index_name}"
         )
+        chart_df = df.copy()
+        if "time" in chart_df.columns:
+            chart_df["time"] = pd.to_datetime(chart_df["time"], errors="coerce")
+            chart_df = chart_df.dropna(subset=["time"]).sort_values("time")
+        if chart_interval != "5 minutes" and not chart_df.empty:
+            rule = {"15 minutes": "15min", "30 minutes": "30min", "Daily": "1D"}[chart_interval]
+            indexed = chart_df.set_index("time")
+            agg = {c: method for c, method in {
+                "open": "first", "high": "max", "low": "min", "close": "last",
+                "volume": "sum", "oi": "last"
+            }.items() if c in indexed.columns}
+            chart_df = indexed.resample(rule).agg(agg).dropna(subset=["close"]).reset_index()
+            if technical_engine is not None and not chart_df.empty:
+                try:
+                    chart_df = technical_engine.calculate_indicators(chart_df)
+                except Exception:
+                    pass
+        chart_df = chart_df.tail(240)
+        st.subheader(f"{index_name} Price Chart — {chart_interval}")
+
+        if go is not None and all(c in chart_df.columns for c in ["time", "open", "high", "low", "close"]):
+            fig = go.Figure()
+            fig.add_trace(go.Candlestick(x=chart_df["time"], open=chart_df["open"],
+                high=chart_df["high"], low=chart_df["low"], close=chart_df["close"], name="Price"))
+            for col, label in [("ema9", "EMA 9"), ("ema20", "EMA 20"), ("ema50", "EMA 50"), ("ema200", "EMA 200")]:
+                if col in chart_df.columns:
+                    fig.add_trace(go.Scatter(x=chart_df["time"], y=chart_df[col], mode="lines", name=label))
+            fig.update_layout(height=520, xaxis_rangeslider_visible=False,
+                margin=dict(l=10, r=10, t=35, b=10), legend=dict(orientation="h"))
+            st.plotly_chart(fig, use_container_width=True)
+            st.caption("Historical Upstox candles; this chart is not a live WebSocket stream.")
+        else:
+            fallback = chart_df.set_index("time") if "time" in chart_df.columns else chart_df
+            st.line_chart(fallback[[c for c in ["close", "ema9", "ema20", "ema50", "ema200"] if c in fallback.columns]])
+            st.caption("Candlestick rendering unavailable; showing available price/EMA lines.")
 
     col1, col2, col3, col4 = st.columns(4)
 
@@ -460,7 +489,15 @@ if futures_data:
             ]
 
             if columns:
-                st.line_chart(chart[columns])
+                if go is not None and all(c in chart.columns for c in ["open", "high", "low", "close"]):
+                    chart_plot = chart.reset_index() if chart.index.name == "time" else chart.copy()
+                    time_col = "time" if "time" in chart_plot.columns else chart_plot.columns[0]
+                    fig = go.Figure(data=[go.Candlestick(x=chart_plot[time_col], open=chart_plot["open"],
+                        high=chart_plot["high"], low=chart_plot["low"], close=chart_plot["close"], name="Futures")])
+                    fig.update_layout(height=360, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=25, b=10))
+                    st.plotly_chart(fig, use_container_width=True)
+                else:
+                    st.line_chart(chart[columns])
 
 else:
     st.info("Fetch futures data to view futures intelligence.")
@@ -714,10 +751,39 @@ else:
 
 
 # =========================================================
-# 10. MARKET REGIME
+# 10. MARKET NEWS & GLOBAL EVENTS
 # =========================================================
 
-st.header("5. Market Regime Detection")
+st.header("5. Market News & Global Events")
+st.caption("Publisher-attributed headlines from Google News RSS search. Headlines are not trading signals; verify the original source.")
+if "market_news_items" not in st.session_state:
+    st.session_state["market_news_items"] = []
+if st.button("Refresh Market News", use_container_width=True):
+    if news_engine is None:
+        st.warning("News feed module is unavailable.")
+    else:
+        with st.spinner("Fetching recent market headlines..."):
+            st.session_state["market_news_items"] = news_engine.fetch_market_news(max_items=24)
+        st.session_state["market_news_refreshed"] = pd.Timestamp.now(tz=IST).strftime("%d %b %Y, %I:%M:%S %p IST")
+news_items = st.session_state.get("market_news_items", [])
+if news_items:
+    if st.session_state.get("market_news_refreshed"):
+        st.caption(f"Last refreshed: {st.session_state['market_news_refreshed']}")
+    for item in news_items:
+        st.markdown(f"**{item.get('headline', 'Headline unavailable')}**")
+        st.caption(f"{item.get('category', 'Market news')} | {item.get('publisher', 'Publisher not identified')} | {item.get('published', 'Time unavailable')}")
+        st.markdown(f"[Read original report]({item.get('link', '#')})")
+        st.caption("Headline only — independently verify facts and assess actual market reaction.")
+        st.divider()
+else:
+    st.info("Select Refresh Market News to load recent headlines. News is not fetched automatically.")
+
+
+# =========================================================
+# 11. MARKET REGIME
+# =========================================================
+
+st.header("6. Market Regime Detection")
 
 if df is not None and not df.empty:
 
@@ -755,7 +821,7 @@ else:
 # 11. MULTI-TIMEFRAME ANALYSIS
 # =========================================================
 
-st.header("6. Multi-Timeframe Confirmation")
+st.header("7. Multi-Timeframe Confirmation")
 
 if df is not None and not df.empty:
 
@@ -795,7 +861,7 @@ else:
 # 12. COMBINED TRADING SIGNAL
 # =========================================================
 
-st.header("7. Combined Trading Intelligence")
+st.header("8. Combined Trading Intelligence")
 
 if df is not None and not df.empty:
 
@@ -803,11 +869,19 @@ if df is not None and not df.empty:
 
         try:
 
+            # Futures engine returns direct analysis dictionaries. Resolve the
+            # active index explicitly and accept legacy aliases.
             futures_result = futures_data.get(index_name)
+            if futures_result is None:
+                aliases = {"NIFTY 50": ["NIFTY", "NIFTY FUT"],
+                           "BANK NIFTY": ["BANKNIFTY", "BANK NIFTY FUT"]}
+                for key in aliases.get(index_name, []):
+                    if key in futures_data:
+                        futures_result = futures_data[key]
+                        break
 
-            option_result = st.session_state[
-                "option_data"
-            ].get(option_index)
+            # Options are selected independently in the Options section.
+            option_result = st.session_state["option_data"].get(index_name)
 
             signal_risk_estimate = (
                 max(0, entry - stop) * quantity
@@ -837,6 +911,10 @@ if df is not None and not df.empty:
                 st.subheader(str(label))
 
                 st.json(signal)
+                st.caption("Engine availability: " + ", ".join(
+                    f"{name}={'available' if signal.get(name, {}).get('available') else 'unavailable'}"
+                    for name in ["technical", "futures", "options"]
+                ))
 
             else:
                 st.write(signal)
@@ -857,7 +935,7 @@ else:
 # 13. RISK MANAGEMENT
 # =========================================================
 
-st.header("8. Risk Management")
+st.header("9. Risk Management")
 
 if entry > 0 and stop > 0:
 
@@ -932,7 +1010,7 @@ else:
 # 14. PAPER TRADING
 # =========================================================
 
-st.header("9. Paper Trading")
+st.header("10. Paper Trading")
 
 if paper_engine is not None and journal_engine is not None:
     try:
@@ -989,7 +1067,7 @@ else:
 # 15. BACKTESTING
 # =========================================================
 
-st.header("10. Strategy Backtesting")
+st.header("11. Strategy Backtesting")
 
 if backtest_engine is not None:
     st.caption("Runs a simplified historical test on the currently loaded index candles. Results are hypothetical, not a forecast.")
@@ -1024,7 +1102,7 @@ else:
 # 16. TRADE JOURNAL
 # =========================================================
 
-st.header("11. Trade Journal")
+st.header("12. Trade Journal")
 
 if journal_engine is not None:
     try:
@@ -1046,7 +1124,7 @@ else:
 # 17. PERFORMANCE ANALYTICS
 # =========================================================
 
-st.header("12. Performance Analytics")
+st.header("13. Performance Analytics")
 
 if performance_engine is not None and journal_engine is not None:
     try:
@@ -1067,7 +1145,7 @@ else:
 # 18. DATA QUALITY
 # =========================================================
 
-st.header("13. Data Quality Monitoring")
+st.header("14. Data Quality Monitoring")
 
 if df is not None and not df.empty:
 
