@@ -21,3 +21,13 @@
 - Python compilation (`py_compile`) passed for all project Python modules.
 - Integration unit tests cover direct futures result format, options dataframe PCR fallback, and all-three-engine availability.
 - Live Upstox API, Streamlit Cloud deployment, Plotly rendering on Android, and RSS network access have not been tested from this build environment. User should test after deployment.
+
+
+## Candlestick chart visibility update (7 December 2026)
+- Added `chart_engine.py` to validate OHLC rows and build a responsive Plotly candlestick chart.
+- Updated `app_rebuilt.py` to use the chart engine, default to 80 candles for improved mobile readability, and allow 60/80/120/180 candles.
+- Added explicit bullish/bearish candle body fills and stronger wick outlines.
+- Added chart diagnostics showing valid candles, invalid OHLC rows, and the number of candles with non-zero open-close bodies.
+- Source OHLC prices are never altered to make candles look larger. Doji candles remain genuine doji candles.
+- Added automated chart-engine tests.
+- Verification: Python compilation passed; 10 automated tests passed. No live Upstox calls or Streamlit browser rendering were tested in this environment.

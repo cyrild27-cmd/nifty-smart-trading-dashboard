@@ -57,6 +57,7 @@ backtest_engine = load_module("Backtesting_Engine")
 journal_engine = load_module("trade_journal")
 performance_engine = load_module("performance_engine")
 news_engine = load_module("market_news")
+chart_engine = load_module("chart_engine")
 
 
 # =========================================================
@@ -326,24 +327,50 @@ if df is not None and not df.empty:
                     chart_df = technical_engine.calculate_indicators(chart_df)
                 except Exception:
                     pass
-        chart_df = chart_df.tail(240)
         st.subheader(f"{index_name} Price Chart — {chart_interval}")
+        candle_count = st.selectbox(
+            "Candles displayed (smaller number is clearer on mobile)",
+            [60, 80, 120, 180],
+            index=1,
+            key=f"chart_candle_count_{index_name}_{chart_interval}"
+        )
 
-        if go is not None and all(c in chart_df.columns for c in ["time", "open", "high", "low", "close"]):
-            fig = go.Figure()
-            fig.add_trace(go.Candlestick(x=chart_df["time"], open=chart_df["open"],
-                high=chart_df["high"], low=chart_df["low"], close=chart_df["close"], name="Price"))
-            for col, label in [("ema9", "EMA 9"), ("ema20", "EMA 20"), ("ema50", "EMA 50"), ("ema200", "EMA 200")]:
-                if col in chart_df.columns:
-                    fig.add_trace(go.Scatter(x=chart_df["time"], y=chart_df[col], mode="lines", name=label))
-            fig.update_layout(height=520, xaxis_rangeslider_visible=False,
-                margin=dict(l=10, r=10, t=35, b=10), legend=dict(orientation="h"))
-            st.plotly_chart(fig, use_container_width=True)
-            st.caption("Historical Upstox candles; this chart is not a live WebSocket stream.")
+        if chart_engine is not None and go is not None:
+            try:
+                fig, chart_check = chart_engine.build_candlestick_figure(
+                    chart_df,
+                    title=f"{index_name} — {chart_interval}",
+                    max_candles=candle_count
+                )
+                st.plotly_chart(
+                    fig,
+                    use_container_width=True,
+                    config={"responsive": True, "displaylogo": False, "scrollZoom": True}
+                )
+                st.caption(
+                    "Historical Upstox OHLC candles — not a live WebSocket stream. "
+                    f"Chart check: {chart_check['valid_rows']} valid candles; "
+                    f"{chart_check['nonzero_bodies']} have visible open-close movement."
+                )
+                if chart_check["invalid_rows"]:
+                    st.warning(
+                        f"{chart_check['invalid_rows']} rows were excluded from the chart "
+                        "because their time or OHLC values failed validation."
+                    )
+                if chart_check["valid_rows"] and chart_check["nonzero_bodies"] == 0:
+                    st.warning(
+                        "All displayed candles have identical Open and Close values. "
+                        "The thin appearance comes from the supplied OHLC data, not chart styling."
+                    )
+                elif chart_check["valid_rows"] and chart_check["body_percent"] < 20:
+                    st.info(
+                        "Many candles have very small or zero bodies. The chart preserves "
+                        "actual OHLC values rather than artificially enlarging candle bodies."
+                    )
+            except Exception as chart_error:
+                st.error(f"Candlestick chart could not be built: {chart_error}")
         else:
-            fallback = chart_df.set_index("time") if "time" in chart_df.columns else chart_df
-            st.line_chart(fallback[[c for c in ["close", "ema9", "ema20", "ema50", "ema200"] if c in fallback.columns]])
-            st.caption("Candlestick rendering unavailable; showing available price/EMA lines.")
+            st.error("The candlestick chart module or Plotly is unavailable. Check chart_engine.py and requirements.txt.")
 
     col1, col2, col3, col4 = st.columns(4)
 

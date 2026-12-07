@@ -1,0 +1,11 @@
+NIFTY SMART TRADING DASHBOARD — CANDLESTICK CHART UPDATE
+
+Upload these files to the repaired-build branch of your existing GitHub repository:
+1. Replace app_rebuilt.py with the supplied updated file.
+2. Add the new chart_engine.py file.
+3. Add test_chart_engine.py (optional for deployment, useful for later testing).
+4. UPDATE_NOTES.md is documentation only.
+
+Do not replace app.py, market_data.py, technical_analysis.py, requirements.txt, or any other existing engine. Your current requirements.txt already includes plotly.
+
+After committing, Streamlit Cloud should redeploy the app whose main file is app_rebuilt.py. The chart remains based on historical Upstox OHLC candles; this update does not add WebSocket streaming or generate BUY/SELL signals.
