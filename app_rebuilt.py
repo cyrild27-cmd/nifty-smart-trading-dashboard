@@ -37,9 +37,7 @@ def load_module(module_name):
     try:
         return importlib.import_module(module_name)
     except Exception as ex:
-        st.warning(
-            f"Module {module_name} could not be loaded: {ex}"
-        )
+        st.error(f"Module {module_name} could not be loaded: {ex}")
         return None
 
 
@@ -58,6 +56,45 @@ journal_engine = load_module("trade_journal")
 performance_engine = load_module("performance_engine")
 news_engine = load_module("market_news")
 chart_engine = load_module("chart_engine")
+
+# Essential modules must be available before the dashboard can present
+# combined intelligence. Optional research modules may be unavailable,
+# but their status is made visible below.
+CRITICAL_MODULES = {
+    "market_data": market_data,
+    "technical_analysis": technical_engine,
+    "futures_engine": futures_engine,
+    "options_engine": options_engine,
+    "signal_engine": signal_engine,
+    "risk_engine": risk_engine,
+    "chart_engine": chart_engine,
+}
+OPTIONAL_MODULES = {
+    "Market_Regime": regime_engine,
+    "multi_timeframe_engine": multi_engine,
+    "data_quality_engine": quality_engine,
+    "Paper_trading": paper_engine,
+    "Backtesting_Engine": backtest_engine,
+    "trade_journal": journal_engine,
+    "performance_engine": performance_engine,
+    "market_news": news_engine,
+}
+
+failed_critical = [name for name, module in CRITICAL_MODULES.items() if module is None]
+if failed_critical:
+    st.error(
+        "SYSTEM INTEGRITY FAILURE — essential components are unavailable: "
+        + ", ".join(failed_critical)
+        + ". Trading intelligence is disabled until these components load correctly."
+    )
+    st.stop()
+
+with st.expander("System integrity and module status", expanded=False):
+    for module_name, module in {**CRITICAL_MODULES, **OPTIONAL_MODULES}.items():
+        if module is None:
+            st.warning(f"{module_name}: unavailable — related functionality may be disabled.")
+        else:
+            st.success(f"{module_name}: loaded")
 
 
 # =========================================================
@@ -542,237 +579,83 @@ option_index = st.selectbox(
     key="options_index"
 )
 
-option_key = INDEX_KEYS[option_index]
-
 if st.button(
     f"Load {option_index} Expiries",
     use_container_width=True
 ):
-
     if not token:
         st.warning("Enter your Upstox token first.")
-
     else:
-
         try:
-
-            response = requests.get(
-                "https://api.upstox.com/v2/option/contract",
-                params={
-                    "instrument_key": option_key
-                },
-                headers=get_headers(),
-                timeout=20
-            )
-
-            response.raise_for_status()
-
-            contracts = response.json().get("data", [])
-
-            today = pd.Timestamp.now(tz=IST).date()
-
-            expiries = set()
-
-            for contract in contracts:
-
-                raw = contract.get("expiry")
-
-                if raw:
-
-                    parsed = pd.to_datetime(
-                        raw,
-                        errors="coerce"
-                    )
-
-                    if pd.notna(parsed):
-
-                        expiry_date = parsed.date()
-
-                        if expiry_date >= today:
-                            expiries.add(
-                                expiry_date.isoformat()
-                            )
-
-            expiry_list = sorted(expiries)
-
-            st.session_state[
-                f"option_expiries_{option_index}"
-            ] = expiry_list
-
+            expiry_dates = options_engine.fetch_option_expiries(token, option_index)
+            expiry_list = [expiry.isoformat() for expiry in expiry_dates]
+            st.session_state[f"option_expiries_{option_index}"] = expiry_list
             if expiry_list:
-                st.success(
-                    f"{len(expiry_list)} expiries loaded."
-                )
+                st.success(f"{len(expiry_list)} valid upcoming expiries loaded.")
             else:
                 st.warning("No upcoming expiries found.")
-
         except Exception as ex:
             show_error(f"Expiry error: {ex}")
 
-
-expiry_list = st.session_state.get(
-    f"option_expiries_{option_index}",
-    []
-)
+expiry_list = st.session_state.get(f"option_expiries_{option_index}", [])
 
 if expiry_list:
-
     selected_expiry = st.selectbox(
         "Select Expiry",
         expiry_list,
         key=f"expiry_{option_index}"
     )
 
-    if st.button(
-        "Fetch Option Chain",
-        type="primary"
-    ):
+    if st.button("Fetch Option Chain", type="primary"):
+        if not token:
+            st.warning("Enter your Upstox token first.")
+        else:
+            try:
+                option_result = options_engine.fetch_complete_option_analysis(
+                    token, option_index, selected_expiry
+                )
+                option_df = option_result["option_chain"].copy()
+                intelligence = option_result["intelligence"]
 
-        try:
-
-            response = requests.get(
-                "https://api.upstox.com/v2/option/chain",
-                params={
-                    "instrument_key": option_key,
-                    "expiry_date": selected_expiry
-                },
-                headers=get_headers(),
-                timeout=20
-            )
-
-            response.raise_for_status()
-
-            raw_rows = response.json().get("data", [])
-
-            rows = []
-
-            for item in raw_rows:
-
-                ce = item.get("call_options") or {}
-                pe = item.get("put_options") or {}
-
-                cm = ce.get("market_data") or {}
-                pm = pe.get("market_data") or {}
-
-                cg = ce.get("option_greeks") or {}
-                pg = pe.get("option_greeks") or {}
-
-                rows.append({
-                    "Strike": item.get("strike_price"),
-                    "Spot": item.get("underlying_spot_price"),
-                    "CE LTP": cm.get("ltp"),
-                    "CE OI": cm.get("oi"),
-                    "CE Change OI": (
-                        (cm.get("oi") or 0)
-                        - (cm.get("prev_oi") or 0)
-                    ),
-                    "CE IV": cg.get("iv"),
-                    "CE Delta": cg.get("delta"),
-                    "PE LTP": pm.get("ltp"),
-                    "PE OI": pm.get("oi"),
-                    "PE Change OI": (
-                        (pm.get("oi") or 0)
-                        - (pm.get("prev_oi") or 0)
-                    ),
-                    "PE IV": pg.get("iv"),
-                    "PE Delta": pg.get("delta"),
-                    "PCR": item.get("pcr")
+                # Keep the display labels familiar while preserving the
+                # engine's canonical column names internally.
+                display_df = option_df.rename(columns={
+                    "strike": "Strike", "spot": "Spot",
+                    "CE_LTP": "CE LTP", "PE_LTP": "PE LTP",
+                    "CE_OI": "CE OI", "PE_OI": "PE OI",
+                    "CE_Change_OI": "CE Change OI", "PE_Change_OI": "PE Change OI",
+                    "CE_IV": "CE IV", "PE_IV": "PE IV",
+                    "CE_Delta": "CE Delta", "PE_Delta": "PE Delta",
                 })
 
-            if rows:
-
-                option_df = pd.DataFrame(rows)
-
-                for col in [
-                    "Strike",
-                    "CE OI",
-                    "PE OI",
-                    "CE Change OI",
-                    "PE Change OI"
-                ]:
-                    option_df[col] = pd.to_numeric(
-                        option_df[col],
-                        errors="coerce"
-                    )
-
-                total_ce = option_df["CE OI"].sum()
-                total_pe = option_df["PE OI"].sum()
-
-                pcr = (
-                    total_pe / total_ce
-                    if total_ce > 0
-                    else None
-                )
-
-                ce_valid = option_df.dropna(
-                    subset=["CE OI", "Strike"]
-                )
-
-                pe_valid = option_df.dropna(
-                    subset=["PE OI", "Strike"]
-                )
-
-                resistance = (
-                    ce_valid.loc[
-                        ce_valid["CE OI"].idxmax(),
-                        "Strike"
-                    ]
-                    if not ce_valid.empty
-                    and ce_valid["CE OI"].max() > 0
-                    else None
-                )
-
-                support = (
-                    pe_valid.loc[
-                        pe_valid["PE OI"].idxmax(),
-                        "Strike"
-                    ]
-                    if not pe_valid.empty
-                    and pe_valid["PE OI"].max() > 0
-                    else None
-                )
-
-                col1, col2, col3 = st.columns(3)
-
+                col1, col2, col3, col4 = st.columns(4)
                 with col1:
-                    show_metric("Potential Support", support)
-
+                    show_metric("Potential Support", intelligence.get("potential_support"))
                 with col2:
-                    show_metric("Potential Resistance", resistance)
-
+                    show_metric("Potential Resistance", intelligence.get("potential_resistance"))
                 with col3:
-                    show_metric("Aggregate PCR", pcr)
+                    show_metric("Aggregate PCR", intelligence.get("aggregate_pcr"))
+                with col4:
+                    show_metric("Maximum Pain", intelligence.get("max_pain"))
 
                 st.subheader("Complete Option Chain")
-
-                st.dataframe(
-                    option_df,
-                    use_container_width=True,
-                    hide_index=True
-                )
-
+                st.dataframe(display_df, use_container_width=True, hide_index=True)
                 st.download_button(
                     "Download Option Chain CSV",
-                    option_df.to_csv(index=False),
+                    display_df.to_csv(index=False),
                     f"{option_index.replace(' ', '_')}_options.csv",
                     mime="text/csv"
                 )
 
-                st.session_state["option_data"][
-                    option_index
-                ] = {
-                    "data": option_df,
-                    "intelligence": {
-                        "aggregate_pcr": pcr
-                    }
+                st.session_state["option_data"][option_index] = {
+                    "data": display_df,
+                    "option_chain": option_df,
+                    "intelligence": intelligence,
+                    "expiry": selected_expiry,
+                    "fetched_at": pd.Timestamp.now(tz=IST).isoformat(),
                 }
-
-            else:
-                st.warning("Empty option chain received.")
-
-        except Exception as ex:
-            show_error(f"Option-chain error: {ex}")
-
+            except Exception as ex:
+                show_error(f"Option-chain error: {ex}")
 else:
     st.info("Load the expiry dates to continue.")
 

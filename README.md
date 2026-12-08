@@ -13,7 +13,7 @@ Do not select `app.py` for the rebuilt deployment. `app.py` is retained as the o
 ## Setup
 
 1. Keep `app_rebuilt.py`, all engine `.py` files, and `requirements.txt` together in the repository root.
-2. In Streamlit Community Cloud, use the repository's `main` branch and set Main file path to `app_rebuilt.py`.
+2. In Streamlit Community Cloud, use the `repaired-build` branch and set Main file path to `app_rebuilt.py`.
 3. Enter the Upstox access token only in the password field in the app sidebar. Never paste it into GitHub, chat, source code, or screenshots.
 4. Select NIFTY 50 or BANK NIFTY and press **Fetch ... Market Data**.
 5. Press **Fetch NIFTY and BANK NIFTY Futures** to load futures prices, contract/expiry details, futures volume, OI and futures VWAP.
@@ -53,11 +53,19 @@ The backtest is a simplified research tool. It uses next-candle-open entries, co
 
 ## Requirements
 
-Install dependencies from `requirements.txt`. The application uses Python 3.9+ features such as `zoneinfo`.
+Install dependencies from `requirements.txt`. The supported runtime is Python 3.11 (also configured in `runtime.txt` and the Codespaces container). The application uses Python 3.9+ features such as `zoneinfo`.
 
 ## Security
 
 Never commit an Upstox access token. If a token has ever been committed to a public or shared repository, revoke it with Upstox and generate a new one.
+
+## Module integrity and deployment
+
+- `app_rebuilt.py` is the sole entry point for the repaired build. `app.py` is retained for reference and rollback.
+- The `repaired-build` branch is the development and deployment branch until final acceptance. Keep `main` unchanged.
+- Essential modules (market data, technical analysis, futures, options, signal, risk and chart engines) must load successfully. If one fails, the application stops rather than presenting combined intelligence as operational.
+- Optional modules report their availability in the System integrity panel.
+- Options expiry retrieval, chain retrieval, parsing and calculations are delegated to `options_engine.py`; the app handles presentation and session storage.
 
 ## December 2026 integration and chart/news update
 

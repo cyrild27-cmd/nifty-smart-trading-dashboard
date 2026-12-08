@@ -1,11 +1,22 @@
-NIFTY SMART TRADING DASHBOARD — CANDLESTICK CHART UPDATE
+NIFTY SMART TRADING DASHBOARD — COMPLETE REPAIRED BUILD
 
-Upload these files to the repaired-build branch of your existing GitHub repository:
-1. Replace app_rebuilt.py with the supplied updated file.
-2. Add the new chart_engine.py file.
-3. Add test_chart_engine.py (optional for deployment, useful for later testing).
-4. UPDATE_NOTES.md is documentation only.
+Deployment target: existing GitHub repository, branch `repaired-build`.
+Streamlit entry point: `app_rebuilt.py`.
+Supported Python runtime: 3.11 (runtime.txt).
 
-Do not replace app.py, market_data.py, technical_analysis.py, requirements.txt, or any other existing engine. Your current requirements.txt already includes plotly.
+For a complete release, commit the COMPLETE contents of this project folder to the
+repaired-build branch, preserving the directory structure, including:
+- app_rebuilt.py and all engine modules
+- requirements.txt and runtime.txt
+- tests and audit documentation
+- .devcontainer configuration (if using Codespaces)
 
-After committing, Streamlit Cloud should redeploy the app whose main file is app_rebuilt.py. The chart remains based on historical Upstox OHLC candles; this update does not add WebSocket streaming or generate BUY/SELL signals.
+Do not deploy from `main` during this repair programme. Do not delete or overwrite
+`app.py`; it is retained for reference/rollback. Do not upload access tokens or
+other secrets. Streamlit Cloud must be configured to use branch `repaired-build`
+and main file path `app_rebuilt.py`.
+
+After deployment, verify the app starts, the System integrity panel shows all
+essential modules loaded, and live data is checked only with the user's own
+locally entered Upstox token. Passing offline tests does not prove live API or
+market-data correctness.

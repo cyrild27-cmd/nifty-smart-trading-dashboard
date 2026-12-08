@@ -180,21 +180,21 @@ def analyse_option_chain(rows):
             row.get("put_options")
         )
 
-        call_oi = call.get("oi") or 0
-        put_oi = put.get("oi") or 0
+        call_oi = call.get("oi")
+        put_oi = put.get("oi")
 
         call_prev = call.get("prev_oi")
         put_prev = put.get("prev_oi")
 
         call_change = (
             call_oi - call_prev
-            if call_prev is not None
+            if call_oi is not None and call_prev is not None
             else None
         )
 
         put_change = (
             put_oi - put_prev
-            if put_prev is not None
+            if put_oi is not None and put_prev is not None
             else None
         )
 
@@ -285,24 +285,33 @@ def calculate_option_intelligence(df):
 
     df = df.copy()
 
-    total_ce_oi = df["CE_OI"].fillna(0).sum()
-
-    total_pe_oi = df["PE_OI"].fillna(0).sum()
+    ce_oi_values = pd.to_numeric(df["CE_OI"], errors="coerce").clip(lower=0)
+    pe_oi_values = pd.to_numeric(df["PE_OI"], errors="coerce").clip(lower=0)
+    total_ce_oi = ce_oi_values.fillna(0).sum()
+    total_pe_oi = pe_oi_values.fillna(0).sum()
 
     if total_ce_oi > 0:
         aggregate_pcr = total_pe_oi / total_ce_oi
     else:
         aggregate_pcr = None
 
-    # Potential resistance: highest Call OI
-    ce_index = df["CE_OI"].fillna(0).idxmax()
+    # A zero or entirely missing OI column is not evidence of a level.
+    ce_oi = pd.to_numeric(df["CE_OI"], errors="coerce").clip(lower=0)
+    pe_oi = pd.to_numeric(df["PE_OI"], errors="coerce").clip(lower=0)
 
-    resistance = df.loc[ce_index, "strike"]
+    ce_valid = df.loc[ce_oi.notna() & (ce_oi > 0), ["strike"]].copy()
+    pe_valid = df.loc[pe_oi.notna() & (pe_oi > 0), ["strike"]].copy()
+    ce_valid["oi"] = ce_oi.loc[ce_valid.index]
+    pe_valid["oi"] = pe_oi.loc[pe_valid.index]
 
-    # Potential support: highest Put OI
-    pe_index = df["PE_OI"].fillna(0).idxmax()
-
-    support = df.loc[pe_index, "strike"]
+    resistance = (
+        float(ce_valid.loc[ce_valid["oi"].idxmax(), "strike"])
+        if not ce_valid.empty else None
+    )
+    support = (
+        float(pe_valid.loc[pe_valid["oi"].idxmax(), "strike"])
+        if not pe_valid.empty else None
+    )
 
     # Maximum Pain calculation
     strikes = df["strike"].tolist()
@@ -316,12 +325,12 @@ def calculate_option_intelligence(df):
         for settlement in strikes:
 
             call_payout = (
-                df["CE_OI"].fillna(0)
+                ce_oi_values.fillna(0)
                 * (settlement - df["strike"]).clip(lower=0)
             ).sum()
 
             put_payout = (
-                df["PE_OI"].fillna(0)
+                pe_oi_values.fillna(0)
                 * (df["strike"] - settlement).clip(lower=0)
             ).sum()
 
@@ -341,9 +350,9 @@ def calculate_option_intelligence(df):
 
         "aggregate_pcr": aggregate_pcr,
 
-        "potential_support": float(support),
+        "potential_support": support,
 
-        "potential_resistance": float(resistance),
+        "potential_resistance": resistance,
 
         "max_pain": (
             float(max_pain)

@@ -1,34 +1,51 @@
-# NIFTY Smart Trading Dashboard — development audit
+# Stage 1 — Source Integrity and Module Dependency Audit
 
-## Current build
-This is a repaired development build for the separate `repaired-build` branch and `app_rebuilt.py` deployment. Keep the original `main` branch and original app unchanged until the rebuilt app has passed user-side checks.
+**Audit scope:** source archive supplied for the repaired build.  
+**Deployment branch:** `repaired-build`  
+**Application entry point:** `app_rebuilt.py`  
+**Python runtime target:** 3.11
 
-## Previously completed checks
-- Python syntax compilation: 15/15 Python files passed in the original repaired archive.
-- Engine import and synthetic-data smoke checks were previously reported for the initial repaired build.
-- Live Upstox API calls and live order placement were not tested or implemented.
+## Corrections implemented in this Stage 1 package
 
-## New Data Quality Engine correction
-- The dashboard's Market Data section fetches NIFTY 50 / BANK NIFTY index candles. The Data Quality call now explicitly labels that dataset as `index`.
-- Index volume and open interest are marked as not applicable for quality scoring; the report tells the user to use futures data for volume/OI analysis.
-- Futures data can be checked separately with `instrument_type="futures"`; missing and zero futures volume/OI are reported.
-- Gap checks only count large gaps between candles on the same date and within regular NSE session hours, avoiding overnight and weekend gaps.
-- A stale-data warning is raised when the market session is open and the latest candle exceeds the configured age. Outside regular hours, the engine does not automatically call the last candle stale.
-- The engine reports session status and latest candle timestamp.
+1. Updated README deployment instructions to use `repaired-build` and `app_rebuilt.py`.
+2. Updated Codespaces open-file and launch configuration to use `app_rebuilt.py`.
+3. Added `runtime.txt` pinning the Streamlit deployment runtime to Python 3.11, matching the Codespaces image.
+4. Replaced the outdated partial-upload instructions with complete-build deployment instructions.
+5. Centralised option expiry retrieval, option-chain retrieval, parsing and intelligence calculations through `options_engine.py`; the app now handles presentation and session storage.
+6. Added a critical-module gate. If market data, technical, futures, options, signal, risk or chart modules fail to load, the app stops and reports a system-integrity failure. Optional module availability is shown separately.
+7. Added automated source-integrity regression tests for these architectural and configuration requirements.
 
-## Tests run for this change
-Synthetic test cases verified:
-1. Index candles with zero volume/OI are not penalized for those fields.
-2. Futures candles with zero volume/OI are explicitly reported.
-3. Weekend/closed-session data is not automatically flagged stale.
-4. Old data during an open session is flagged.
-5. Overnight/weekend intervals are not counted as intraday missing-candle gaps.
+## Verification
 
-These are software-behaviour tests using synthetic data, not proof of market-data correctness or trading profitability.
+Run from the project root:
 
-## Remaining limitations
-- NSE holiday calendar is not embedded. A weekday market holiday is treated as outside-session only by the clock; the report avoids automatically penalizing closed hours but cannot certify whether a particular date was a holiday.
-- No live Upstox API calls were made in this audit. Broker response variations, instrument discovery, actual data freshness and chart updates must be checked in the deployed app.
-- A true live chart requires a tested streaming feed; historical candle refresh must not be labelled as live streaming.
-- Streamlit UI has not been launched in this isolated test environment.
-- Backtests and indicators are not guarantees of future results. Paper-trade and verify values in Upstox before relying on them.
+```bash
+python -m compileall -q .
+python -m pytest -q
+```
+
+The test report in the release package records the actual result from the current audit environment.
+
+## Known validation limits
+
+- This is an offline source and dependency audit.
+- No live Upstox API calls were made.
+- No live Streamlit browser session was launched as part of the source-only test run.
+- No claim is made about live market-data accuracy, signal profitability, or order execution.
+- Live validation still requires the user to enter their own Upstox token locally after deployment.
+- SQLite persistence on Streamlit Community Cloud remains subject to platform filesystem lifecycle limitations.
+
+## Branch protection
+
+Keep the original `main` branch unchanged. Deploy this package only to `repaired-build` with `app_rebuilt.py` as the main file.
+
+## Results from the completed offline checks (8 December 2026)
+
+- Python source files parsed: **21/21**.
+- `compileall`: **passed**.
+- Automated pytest suite: **18 passed**.
+- Critical engine import checks: **passed** within the test suite.
+- Codespaces configuration syntax: **valid JSONC after comment removal**.
+- Streamlit package in the audit runtime: **not installed**. Therefore the app itself could not be launched or imported in this environment. This remains an explicit Stage 1 sign-off item for the user's deployment/Codespaces environment.
+
+Additional options-engine data-integrity correction included with the integration: missing OI remains missing rather than being silently converted to zero, and zero/missing OI no longer creates false support or resistance levels. This is a narrow correction necessary to make the newly centralised options engine safe to integrate.
