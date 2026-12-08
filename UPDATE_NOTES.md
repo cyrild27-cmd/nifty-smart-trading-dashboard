@@ -31,3 +31,14 @@
 - Source OHLC prices are never altered to make candles look larger. Doji candles remain genuine doji candles.
 - Added automated chart-engine tests.
 - Verification: Python compilation passed; 10 automated tests passed. No live Upstox calls or Streamlit browser rendering were tested in this environment.
+
+## Stage 2 — Upstox market-data reliability (9 December 2026)
+- Added Upstox Full Market Quotes V3 snapshot retrieval for the selected index. It is fetched alongside historical/intraday candles when the user presses the market-data button.
+- Latest Price now prefers the quote snapshot and clearly labels the source; it falls back to the latest validated candle close if the quote call fails.
+- Displayed provider quote timestamp, last-trade timestamp, local fetch time and candle-validation diagnostics.
+- Strengthened V3 candle parsing: row shape, timestamp, numeric OHLC, invalid high/low relationships and duplicate timestamps are checked. Missing volume/OI remain missing.
+- Futures VWAP is withheld if session volume is missing/negative or the valid total is zero; missing latest futures volume remains unavailable rather than being changed to zero.
+- Fixed nearest futures contract expiry parsing for Unix-millisecond values as well as string dates.
+- Clarified that index data-quality score measures timestamp/OHLC integrity and does not certify index volume/OI availability.
+- Verification: compileall passed; 26 automated tests passed, including mocked Upstox quote/candle API tests. No live Upstox token or live session was used.
+- Open validation: quote/candle cross-check against authenticated Upstox data, reported 15:35 candle timestamp, NSE holiday-aware freshness, current futures/options contract metadata and Streamlit Cloud deployment.

@@ -106,6 +106,7 @@ defaults = {
     "futures_data": {},
     "option_data": {},
     "last_fetch": {},
+    "market_quotes": {},
     "paper_trades": [],
 }
 
@@ -254,12 +255,25 @@ def get_data():
 
         st.session_state["market_data"][index_name] = df
 
+        # Fetch an independent exchange quote snapshot as a cross-check.
+        # A quote failure does not discard valid historical candles.
+        try:
+            quote_snapshot = market_data.fetch_full_market_quote(
+                token, INDEX_KEYS[index_name]
+            )
+            st.session_state["market_quotes"][index_name] = quote_snapshot
+        except Exception as quote_error:
+            st.session_state["market_quotes"][index_name] = {
+                "error": str(quote_error),
+                "fetched_at_ist": pd.Timestamp.now(tz=IST).isoformat(),
+            }
+
         st.session_state["last_fetch"][index_name] = (
             pd.Timestamp.now(tz=IST)
         )
 
         st.success(
-            f"{index_name}: {len(df)} candles loaded."
+            f"{index_name}: {len(df)} validated candles loaded."
         )
 
     except Exception as ex:
@@ -291,16 +305,19 @@ df = st.session_state["market_data"].get(index_name)
 if df is not None and not df.empty:
 
     latest = df.iloc[-1]
+    quote_snapshot = st.session_state.get("market_quotes", {}).get(index_name, {})
+    quote_price = safe_number(quote_snapshot.get("last_price")) if isinstance(quote_snapshot, dict) else None
 
     col1, col2, col3, col4 = st.columns(4)
 
     with col1:
-        show_metric("Latest Price", latest.get("close"))
+        st.metric("Latest Price", f"{quote_price:,.2f}" if quote_price is not None else (f"{safe_number(latest.get('close')):,.2f}" if safe_number(latest.get("close")) is not None else "Unavailable"))
+        st.caption("Upstox quote snapshot" if quote_price is not None else "Latest validated candle close")
 
     with col2:
-        index_volume = safe_number(latest.get("volume"))
+        index_volume = safe_number(quote_snapshot.get("volume")) if isinstance(quote_snapshot, dict) else None
         if index_volume is None or index_volume <= 0:
-            st.metric("Index Volume", "Not provided")
+            st.metric("Index Volume", "Not supplied")
         else:
             st.metric("Index Volume", f"{index_volume:,.0f}")
 
@@ -311,8 +328,24 @@ if df is not None and not df.empty:
         show_metric("Index VWAP", latest.get("vwap"))
 
     if "time" in df.columns:
+        st.caption(f"Latest candle: {latest['time']}")
+    if quote_snapshot:
+        if quote_snapshot.get("error"):
+            st.caption(f"Quote snapshot unavailable: {quote_snapshot['error']}")
+        else:
+            st.caption(
+                f"Quote source: {quote_snapshot.get('source', 'Upstox')} | "
+                f"Provider timestamp: {quote_snapshot.get('timestamp', 'Not supplied')} | "
+                f"Last trade time: {quote_snapshot.get('last_trade_time', 'Not supplied')} | "
+                f"Fetched: {quote_snapshot.get('fetched_at_ist', 'Unknown')}"
+            )
+    diagnostics = df.attrs.get("diagnostics", {}) if hasattr(df, "attrs") else {}
+    if diagnostics:
         st.caption(
-            f"Latest candle: {latest['time']}"
+            "Candle validation: "
+            f"{diagnostics.get('usable_rows', len(df))} usable rows; "
+            f"{diagnostics.get('invalid_ohlc_rows', 0)} invalid OHLC rows; "
+            f"{diagnostics.get('duplicate_timestamps_removed', 0)} duplicate timestamps removed."
         )
 
 else:
@@ -1082,6 +1115,10 @@ if df is not None and not df.empty:
             st.metric(
                 "Data Quality",
                 f"{quality.get('status', 'UNKNOWN')} — {quality.get('score', 0)}/100"
+            )
+            st.caption(
+                "For index candles this score checks timestamp and OHLC integrity. "
+                "Index volume/OI are not mandatory fields; this score does not certify their availability."
             )
             for issue in quality.get("issues", []):
                 st.warning(issue)

@@ -78,3 +78,11 @@ Never commit an Upstox access token. If a token has ever been committed to a pub
 - Historical candle charts are not live WebSocket charts. News refresh is manual. No order placement is included.
 
 Deploy `app_rebuilt.py` as the Streamlit main file. Install dependencies from `requirements.txt`.
+
+## Stage 2 market-data reliability update (9 December 2026)
+
+- The market-data fetch action now requests validated V3 candles and a separate Full Market Quotes V3 snapshot for the selected index.
+- The latest-price tile prefers the quote snapshot and identifies its provider timestamp and local fetch time. If the quote request fails, validated candle data remains available and the failure is shown.
+- Index volume/OI are not inferred from futures. Index VWAP is unavailable when the underlying index feed does not provide meaningful volume. Futures data is used for futures volume, OI and VWAP.
+- Missing futures volume is not silently treated as zero; session VWAP is withheld if volume is incomplete or invalid.
+- See `STAGE2_AUDIT_REPORT.md` for findings, test results and the remaining live-validation checklist.
