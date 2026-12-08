@@ -44,6 +44,10 @@ python -m pytest -q
 
 Result: **26 tests passed**. New tests cover candle parsing, duplicate handling, missing-volume preservation, invalid OHLC rejection, mocked V3 candle calls, mocked V3 quote parsing, missing-token rejection, futures VWAP safeguards and millisecond futures expiry parsing.
 
+## Additional correction after initial live dashboard review
+
+The initial Stage 2 source calculated `price_change`, `oi_change`, and `oi_change_percent` inside `futures_engine.py`, but `app_rebuilt.py` displayed only price, VWAP, volume, OI and the interpretation label. This made the evidence behind LONG BUILD-UP / SHORT BUILD-UP invisible to the user. The dashboard now displays signed Price Change, Price Change %, OI Change and OI Change % for each futures contract. Price Change % is calculated against the previous available candle close; OI change percentages are calculated only when both OI readings are valid and positive. Missing values remain labelled `Unavailable`. A regression test verifies the change calculations and LONG BUILD-UP classification.
+
 ## Outstanding Stage 2 work
 
 1. Validate the actual Upstox quote and candle response fields using the user's locally entered token; no token is requested in chat.

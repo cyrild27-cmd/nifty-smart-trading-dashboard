@@ -203,10 +203,12 @@ def analyse_futures_candles(df):
     latest = df.iloc[-1]
     previous = df.iloc[-2]
 
-    # Price change
-    price_change = (
-        latest["close"] - previous["close"]
-    )
+    # Price change between the latest and previous available futures candles.
+    price_change = latest["close"] - previous["close"]
+    if pd.notna(previous["close"]) and previous["close"] != 0:
+        price_change_percent = (price_change / previous["close"]) * 100
+    else:
+        price_change_percent = None
 
     # Open Interest change
     latest_oi = latest["oi"]
@@ -285,6 +287,11 @@ def analyse_futures_candles(df):
     return {
         "price": float(latest["close"]),
         "price_change": float(price_change),
+        "price_change_percent": (
+            float(price_change_percent)
+            if price_change_percent is not None and pd.notna(price_change_percent)
+            else None
+        ),
         "volume": float(latest_volume) if latest_volume is not None else None,
         "oi": (
             float(latest_oi)

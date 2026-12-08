@@ -220,6 +220,16 @@ def show_metric(label, value, suffix=""):
         )
 
 
+def show_signed_metric(label, value, suffix=""):
+    """Display a signed futures change; preserve unavailable values."""
+    number = safe_number(value)
+    if number is None:
+        st.metric(label, "Unavailable")
+    else:
+        sign = "+" if number > 0 else ""
+        st.metric(label, f"{sign}{number:,.2f}{suffix}")
+
+
 def get_headers():
     return {
         "Accept": "application/json",
@@ -561,6 +571,37 @@ if futures_data:
             show_metric(
                 "Open Interest",
                 analysis.get("oi")
+            )
+
+        # Display the underlying changes used by the futures positioning label.
+        change_col1, change_col2, change_col3, change_col4 = st.columns(4)
+
+        with change_col1:
+            show_signed_metric(
+                "Price Change",
+                analysis.get("price_change"),
+                suffix=" pts"
+            )
+
+        with change_col2:
+            show_signed_metric(
+                "Price Change %",
+                analysis.get("price_change_percent"),
+                suffix="%"
+            )
+
+        with change_col3:
+            show_signed_metric(
+                "OI Change",
+                analysis.get("oi_change"),
+                suffix=" contracts"
+            )
+
+        with change_col4:
+            show_signed_metric(
+                "OI Change %",
+                analysis.get("oi_change_percent"),
+                suffix="%"
             )
 
         signal = analysis.get(
