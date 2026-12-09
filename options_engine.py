@@ -32,6 +32,22 @@ def get_headers(token):
     }
 
 
+def _parse_expiry_date(value):
+    """Parse Upstox expiry values supplied as ISO dates or epoch milliseconds."""
+    if value is None or value == "":
+        return None
+    try:
+        if isinstance(value, (int, float)) or str(value).strip().isdigit():
+            parsed = pd.to_datetime(int(value), unit="ms", utc=True, errors="coerce")
+        else:
+            parsed = pd.to_datetime(value, errors="coerce")
+        if pd.isna(parsed):
+            return None
+        return parsed.date()
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def fetch_option_expiries(token, index_name):
 
     if index_name not in INDEX_KEYS:
@@ -61,16 +77,9 @@ def fetch_option_expiries(token, index_name):
 
     for contract in contracts:
 
-        expiry = pd.to_datetime(
-            contract.get("expiry"),
-            errors="coerce"
-        )
-
-        if pd.isna(expiry):
-            continue
-
-        if expiry.date() >= today:
-            expiries.add(expiry.date())
+        expiry_date = _parse_expiry_date(contract.get("expiry"))
+        if expiry_date is not None and expiry_date >= today:
+            expiries.add(expiry_date)
 
     if not expiries:
         raise RuntimeError("No valid option expiry found.")
@@ -285,19 +294,27 @@ def calculate_option_intelligence(df):
 
     df = df.copy()
 
-    ce_oi_values = pd.to_numeric(df["CE_OI"], errors="coerce").clip(lower=0)
-    pe_oi_values = pd.to_numeric(df["PE_OI"], errors="coerce").clip(lower=0)
-    total_ce_oi = ce_oi_values.fillna(0).sum()
-    total_pe_oi = pe_oi_values.fillna(0).sum()
+    ce_oi_values = pd.to_numeric(df["CE_OI"], errors="coerce")
+    pe_oi_values = pd.to_numeric(df["PE_OI"], errors="coerce")
+    # Negative OI is invalid; missing OI must not be silently treated as zero.
+    ce_oi_values = ce_oi_values.where(ce_oi_values >= 0)
+    pe_oi_values = pe_oi_values.where(pe_oi_values >= 0)
+    ce_oi_complete = bool(ce_oi_values.notna().all())
+    pe_oi_complete = bool(pe_oi_values.notna().all())
+    total_ce_oi = ce_oi_values.sum(min_count=len(df))
+    total_pe_oi = pe_oi_values.sum(min_count=len(df))
 
-    if total_ce_oi > 0:
-        aggregate_pcr = total_pe_oi / total_ce_oi
+    if (
+        ce_oi_complete and pe_oi_complete
+        and pd.notna(total_ce_oi) and total_ce_oi > 0
+    ):
+        aggregate_pcr = float(total_pe_oi / total_ce_oi)
     else:
         aggregate_pcr = None
 
     # A zero or entirely missing OI column is not evidence of a level.
-    ce_oi = pd.to_numeric(df["CE_OI"], errors="coerce").clip(lower=0)
-    pe_oi = pd.to_numeric(df["PE_OI"], errors="coerce").clip(lower=0)
+    ce_oi = ce_oi_values
+    pe_oi = pe_oi_values
 
     ce_valid = df.loc[ce_oi.notna() & (ce_oi > 0), ["strike"]].copy()
     pe_valid = df.loc[pe_oi.notna() & (pe_oi > 0), ["strike"]].copy()
@@ -318,7 +335,11 @@ def calculate_option_intelligence(df):
 
     max_pain = None
 
-    if total_ce_oi + total_pe_oi > 0:
+    if (
+        ce_oi_complete and pe_oi_complete
+        and pd.notna(total_ce_oi) and pd.notna(total_pe_oi)
+        and (total_ce_oi + total_pe_oi) > 0
+    ):
 
         payout_values = []
 
@@ -344,9 +365,13 @@ def calculate_option_intelligence(df):
 
     return {
 
-        "total_ce_oi": float(total_ce_oi),
+        "total_ce_oi": float(total_ce_oi) if pd.notna(total_ce_oi) else None,
 
-        "total_pe_oi": float(total_pe_oi),
+        "total_pe_oi": float(total_pe_oi) if pd.notna(total_pe_oi) else None,
+
+        "ce_oi_complete": ce_oi_complete,
+
+        "pe_oi_complete": pe_oi_complete,
 
         "aggregate_pcr": aggregate_pcr,
 

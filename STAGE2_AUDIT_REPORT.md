@@ -73,3 +73,29 @@ The initial Stage 2 source calculated `price_change`, `oi_change`, and `oi_chang
 **Stage 2 status: PARTIAL PASS — source-level corrections implemented and offline regression suite passed. Live Upstox validation and exchange-session timestamp verification remain open.**
 
 Keep the original `main` branch untouched. Deploy/test only from `repaired-build` with `app_rebuilt.py` as the main file.
+
+## Follow-up source corrections completed (9 December 2026)
+
+A second offline review identified two additional option-data reliability gaps and corrected them:
+
+| ID | Finding | Correction | Verification |
+|---|---|---|---|
+| OPT-01 | Option expiry parsing assumed a date-like string. Numeric epoch-millisecond expiry values could be misread. | Added explicit epoch-millisecond and ISO/date parsing, rejecting invalid values. | `test_option_expiry_parses_epoch_milliseconds` and ISO-date test pass. |
+| OPT-02 | Missing/invalid CE or PE OI values were filled as zero during aggregate PCR and max-pain calculations. | Missing or negative OI is no longer treated as zero. Aggregate PCR and max pain are withheld unless both sides have complete valid OI coverage. Coverage flags are returned. | Missing-OI regression test passes; complete-OI calculation test passes. |
+
+### Follow-up verification
+
+- `python -m compileall -q .` — passed.
+- `python -m pytest -q` — **31 passed**.
+- The new tests specifically cover option expiry epoch-millisecond parsing and missing-OI handling.
+
+### Still open — live or exchange-calendar validation
+
+1. Confirm actual quote/candle timestamps, especially the reported 15:35 timestamp, against raw Upstox responses during and after a live session.
+2. Confirm why the deployed dashboard displayed Price Change % as unavailable while the audited source contains the calculation and UI mapping. The current source-level unit test proves the calculation for valid adjacent candles, but not the deployed app's actual response path.
+3. Confirm futures contract search results, expiry and instrument keys against live Upstox data.
+4. Confirm option contract/chain responses and quote freshness using the user's locally held token.
+5. Add/verify an authoritative NSE holiday calendar before using weekday-based freshness as a definitive exchange-open signal. Until then, the dashboard must treat calendar status as an approximation and avoid declaring stale data solely because an expected weekday session has no candles.
+6. Verify deployment on Streamlit Cloud and layout on PC/Android.
+
+**Status remains PARTIAL PASS.** Offline source corrections and tests pass; no authenticated live API, exchange-calendar or deployment sign-off is claimed.
