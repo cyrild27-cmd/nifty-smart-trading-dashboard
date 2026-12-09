@@ -50,6 +50,7 @@ risk_engine = load_module("risk_engine")
 regime_engine = load_module("Market_Regime")
 multi_engine = load_module("multi_timeframe_engine")
 quality_engine = load_module("data_quality_engine")
+audit_engine = load_module("automated_validation_engine")
 paper_engine = load_module("Paper_trading")
 backtest_engine = load_module("Backtesting_Engine")
 journal_engine = load_module("trade_journal")
@@ -73,6 +74,7 @@ OPTIONAL_MODULES = {
     "Market_Regime": regime_engine,
     "multi_timeframe_engine": multi_engine,
     "data_quality_engine": quality_engine,
+    "automated_validation_engine": audit_engine,
     "Paper_trading": paper_engine,
     "Backtesting_Engine": backtest_engine,
     "trade_journal": journal_engine,
@@ -1173,7 +1175,41 @@ else:
 
 
 # =========================================================
-# 19. SAFETY NOTICE
+# 19. AUTOMATED VALIDATION AUDIT
+# =========================================================
+
+st.header("15. Automated Data Validation Audit")
+st.caption("Read-only checks for candle integrity, freshness, futures calculations and missing data. This audit does not generate orders or guarantee trading signals.")
+
+if audit_engine is None:
+    st.error("Automated validation engine is unavailable. Check automated_validation_engine.py.")
+else:
+    # Recompute on every Streamlit rerun using the latest data already fetched.
+    # No separate audit click is required; fetching new data refreshes this report.
+    audit_report = audit_engine.run_dashboard_audit(
+        st.session_state.get("market_data", {}),
+        st.session_state.get("futures_data", {})
+    )
+    st.session_state["automated_audit_report"] = audit_report
+    if st.button("Re-run Audit", use_container_width=True):
+        st.rerun()
+    if audit_report:
+        overall = audit_report.get("overall_status", "AMBER")
+        if overall == "GREEN": st.success("OVERALL AUDIT: GREEN — no blocking inconsistencies detected in the available data.")
+        elif overall == "RED": st.error("OVERALL AUDIT: RED — one or more blocking data or calculation issues detected.")
+        else: st.warning("OVERALL AUDIT: AMBER — review warnings and unavailable fields before relying on the analysis.")
+        st.caption(f"Audit generated: {audit_report.get('generated_at', 'Unavailable')} | This is a snapshot; run again after new data is fetched.")
+        for report_name, report in audit_report.get("reports", {}).items():
+            with st.expander(f"{report.get('status', 'UNKNOWN')} — {report_name} | {report.get('score', 0)}/100", expanded=report.get("status") != "GREEN"):
+                for item in report.get("checks", []): st.write("✓", item)
+                for item in report.get("warnings", []): st.warning(item)
+                for item in report.get("issues", []): st.error(item)
+    else:
+        st.info("Fetch index candles and both futures; the audit will run automatically whenever the dashboard refreshes.")
+
+
+# =========================================================
+# 20. SAFETY NOTICE
 # =========================================================
 
 st.divider()
