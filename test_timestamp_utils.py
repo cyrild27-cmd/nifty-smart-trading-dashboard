@@ -1,0 +1,24 @@
+import pandas as pd
+from timestamp_utils import to_ist_timestamp, to_ist_series
+
+
+def test_naive_timestamp_is_interpreted_as_ist():
+    result = to_ist_timestamp("2026-12-09 09:15:00")
+    assert str(result) == "2026-12-09 09:15:00+05:30"
+
+
+def test_aware_utc_timestamp_is_converted_to_ist():
+    result = to_ist_timestamp("2026-12-09T03:45:00Z")
+    assert str(result) == "2026-12-09 09:15:00+05:30"
+
+
+def test_mixed_naive_and_aware_series_normalizes_without_shifting_naive():
+    result = to_ist_series(pd.Series([
+        "2026-12-09 09:15:00",
+        "2026-12-09T03:50:00Z",
+        "not-a-time",
+    ]))
+    assert str(result.iloc[0]) == "2026-12-09 09:15:00+05:30"
+    assert str(result.iloc[1]) == "2026-12-09 09:20:00+05:30"
+    assert pd.isna(result.iloc[2])
+    assert str(result.dtype) == "datetime64[ns, Asia/Kolkata]"

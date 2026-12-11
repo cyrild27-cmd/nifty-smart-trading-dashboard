@@ -1,0 +1,41 @@
+"""Shared timestamp normalization for Indian market data.
+
+Naive exchange timestamps are interpreted as Asia/Kolkata (IST).
+Timezone-aware timestamps are converted to IST.
+Invalid values remain NaT/None; they are never silently interpreted as UTC.
+"""
+from __future__ import annotations
+
+from zoneinfo import ZoneInfo
+import pandas as pd
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def to_ist_timestamp(value):
+    """Return a timezone-aware IST Timestamp, or NaT for invalid input."""
+    try:
+        ts = pd.Timestamp(value)
+        if pd.isna(ts):
+            return pd.NaT
+        if ts.tzinfo is None:
+            return ts.tz_localize(IST)
+        return ts.tz_convert(IST)
+    except (TypeError, ValueError, OverflowError):
+        return pd.NaT
+
+
+def to_ist_series(values, index=None):
+    """Normalize mixed naive/aware values safely to datetime64[ns, IST]."""
+    if isinstance(values, pd.Series):
+        source = values
+        target_index = source.index if index is None else index
+    else:
+        source = pd.Series(values, index=index)
+        target_index = source.index
+    normalized = [to_ist_timestamp(value) for value in source.tolist()]
+    return pd.Series(
+        pd.to_datetime(normalized, errors="coerce"),
+        index=target_index,
+        name=getattr(source, "name", None),
+    )

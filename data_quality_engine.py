@@ -1,26 +1,17 @@
-"""Instrument-aware data quality checks for Indian cash-market candles.
-
-This module never treats index OI as an expected field. For index candles,
-volume/OI are informational and are not scored. Session-gap checks are limited
-to a single trading date and the regular NSE session to avoid flagging
-overnight/weekend closures as missing candles.
-"""
+"""Instrument-aware data quality checks for Indian cash-market candles."""
 from __future__ import annotations
 
 from datetime import time
-from zoneinfo import ZoneInfo
 import pandas as pd
 
-IST = ZoneInfo("Asia/Kolkata")
+from timestamp_utils import IST, to_ist_series, to_ist_timestamp
+
 SESSION_OPEN = time(9, 15)
 SESSION_CLOSE = time(15, 30)
 
 
 def _as_ist(value):
-    ts = pd.Timestamp(value)
-    if ts.tzinfo is None:
-        return ts.tz_localize(IST)
-    return ts.tz_convert(IST)
+    return to_ist_timestamp(value)
 
 
 def check_data_quality(
@@ -30,7 +21,7 @@ def check_data_quality(
     instrument_type="index",
     now=None,
 ):
-    """Return a quality report. instrument_type is 'index' or 'futures'."""
+    """Return a quality report. Index volume/OI are informational, not required."""
     kind = str(instrument_type or "index").strip().lower()
     if kind not in {"index", "futures"}:
         kind = "index"
@@ -50,14 +41,13 @@ def check_data_quality(
                 "issues": [f"Missing columns: {missing}"],
                 "warnings": [], "checks": checks}
 
-    parsed = pd.to_datetime(data["time"], errors="coerce")
-    valid_time_mask = parsed.notna()
+    data["time"] = to_ist_series(data["time"], index=data.index)
+    valid_time_mask = data["time"].notna()
     checks["invalid_timestamps"] = int((~valid_time_mask).sum())
     if checks["invalid_timestamps"]:
         issues.append(f"{checks['invalid_timestamps']} invalid timestamps found.")
         score -= 20
     data = data.loc[valid_time_mask].copy()
-    data["time"] = parsed.loc[valid_time_mask].map(_as_ist)
     if data.empty:
         return {"status": "POOR", "score": 0,
                 "issues": ["No valid timestamps available."],
@@ -87,7 +77,6 @@ def check_data_quality(
         warnings.append(f"{checks['duplicate_candles']} duplicate timestamps found.")
         score -= 10
 
-    # Volume and OI are expected to be meaningful on futures, not on index candles.
     for field, label in (("volume", "volume"), ("oi", "open interest")):
         if kind == "index":
             checks[f"{field}_applicability"] = "not_required_for_index"
@@ -101,12 +90,16 @@ def check_data_quality(
         values = pd.to_numeric(data[field], errors="coerce")
         checks[f"zero_{field}_candles"] = int((values == 0).sum())
         checks[f"missing_{field}_candles"] = int(values.isna().sum())
+        checks[f"negative_{field}_candles"] = int((values < 0).sum())
         if values.isna().any():
             warnings.append(f"{int(values.isna().sum())} futures candles have missing {label}.")
             score -= 5
         if (values == 0).any():
             warnings.append(f"{int((values == 0).sum())} futures candles have zero {label}.")
             score -= 5
+        if (values < 0).any():
+            issues.append(f"{int((values < 0).sum())} futures candles have negative {label}.")
+            score -= 20
 
     checks["candle_count"] = len(data)
     if len(data) < 20:
@@ -116,7 +109,6 @@ def check_data_quality(
         warnings.append("Less than 200 candles available; EMA200 analysis may be less reliable.")
         score -= 5
 
-    # Only inspect gaps between candles on the same date, within regular session.
     ordered = data[["time"]].drop_duplicates().sort_values("time")
     gaps_found = []
     times = list(ordered.time)

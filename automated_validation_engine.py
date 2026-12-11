@@ -1,15 +1,12 @@
-"""Automated, read-only validation for NIFTY/BANK NIFTY index and futures feeds.
-
-This engine reports data integrity and consistency; it never creates trade orders
-or treats missing index volume/VWAP as a data failure.
-"""
+"""Automated, read-only validation for NIFTY/BANK NIFTY feeds."""
 from __future__ import annotations
+
 from datetime import time
-from zoneinfo import ZoneInfo
 import math
 import pandas as pd
 
-IST = ZoneInfo("Asia/Kolkata")
+from timestamp_utils import IST, to_ist_series, to_ist_timestamp
+
 OPEN = time(9, 15)
 CLOSE = time(15, 30)
 
@@ -23,13 +20,8 @@ def _num(value):
 
 
 def _timestamp(value):
-    try:
-        ts = pd.Timestamp(value)
-        if pd.isna(ts):
-            return None
-        return ts.tz_localize(IST) if ts.tzinfo is None else ts.tz_convert(IST)
-    except Exception:
-        return None
+    ts = to_ist_timestamp(value)
+    return None if pd.isna(ts) else ts
 
 
 def validate_candles(df, instrument_type="index", now=None, max_age_minutes=20):
@@ -41,24 +33,32 @@ def validate_candles(df, instrument_type="index", now=None, max_age_minutes=20):
     missing = [c for c in required if c not in df.columns]
     if missing:
         return {"status":"RED", "score":0, "issues":[f"Missing required candle fields: {', '.join(missing)}"], "warnings":[], "checks":[], "latest_time":None}
+
     d = df.copy()
-    d["time"] = pd.to_datetime(d["time"], errors="coerce", utc=True).dt.tz_convert(IST)
+    d["time"] = to_ist_series(d["time"], index=d.index)
     for c in ["open", "high", "low", "close"]:
         d[c] = pd.to_numeric(d[c], errors="coerce")
+    bad_time = d["time"].isna()
     invalid = d[required[1:]].isna().any(axis=1) | (d[required[1:]] <= 0).any(axis=1)
     bad_ohlc = (d["high"] < d[["open","low","close"]].max(axis=1)) | (d["low"] > d[["open","high","close"]].min(axis=1))
-    bad_time = d["time"].isna()
-    if bad_time.any(): issues.append(f"{int(bad_time.sum())} candle(s) have invalid timestamps.")
-    if invalid.any(): issues.append(f"{int(invalid.sum())} candle(s) have missing/non-positive OHLC values.")
-    valid = d.loc[~(invalid | bad_time)].sort_values("time")
-    if bad_ohlc.loc[valid.index].any(): issues.append(f"{int(bad_ohlc.loc[valid.index].sum())} candle(s) have impossible OHLC relationships.")
-    if valid["time"].duplicated().any(): warnings.append("Duplicate candle timestamps detected.")
+    if bad_time.any():
+        issues.append(f"{int(bad_time.sum())} candle(s) have invalid timestamps.")
+    if invalid.any():
+        issues.append(f"{int(invalid.sum())} candle(s) have missing/non-positive OHLC values.")
+    valid_mask = ~(invalid | bad_time | bad_ohlc)
+    if (bad_ohlc & ~bad_time & ~invalid).any():
+        issues.append(f"{int((bad_ohlc & ~bad_time & ~invalid).sum())} candle(s) have impossible OHLC relationships.")
+    valid = d.loc[valid_mask].sort_values("time")
+    if valid["time"].duplicated().any():
+        warnings.append("Duplicate candle timestamps detected.")
     latest = valid["time"].max() if not valid.empty else None
-    now_ts = _timestamp(now or pd.Timestamp.now(tz=IST))
-    age = (now_ts-latest).total_seconds()/60 if latest is not None else None
-    session_open = now_ts.weekday() < 5 and OPEN <= now_ts.time() <= CLOSE
-    if age is not None and age < -2: issues.append("Latest candle timestamp is in the future.")
-    elif session_open and age is not None and age > max_age_minutes: warnings.append(f"Latest candle is {age:.1f} minutes old during regular-session hours.")
+    now_ts = _timestamp(now if now is not None else pd.Timestamp.now(tz=IST))
+    age = (now_ts-latest).total_seconds()/60 if latest is not None and now_ts is not None else None
+    session_open = now_ts is not None and now_ts.weekday() < 5 and OPEN <= now_ts.time() <= CLOSE
+    if age is not None and age < -2:
+        issues.append("Latest candle timestamp is in the future.")
+    elif session_open and age is not None and age > max_age_minutes:
+        warnings.append(f"Latest candle is {age:.1f} minutes old during regular-session hours.")
     if kind == "index":
         warnings.append("Index volume and VWAP are not required from cash-index candles; validate these using the matching futures feed.")
     elif kind == "futures":
@@ -67,9 +67,12 @@ def validate_candles(df, instrument_type="index", now=None, max_age_minutes=20):
                 issues.append(f"Futures {field.upper()} field is missing.")
             else:
                 vals = pd.to_numeric(d[field], errors="coerce")
-                if vals.isna().any(): warnings.append(f"Futures {field.upper()} contains missing values.")
-                if (vals < 0).any(): issues.append(f"Futures {field.upper()} contains negative values.")
-                if (vals == 0).any(): warnings.append(f"Futures {field.upper()} contains zero values; verify whether genuine.")
+                if vals.isna().any():
+                    warnings.append(f"Futures {field.upper()} contains missing values.")
+                if (vals < 0).any():
+                    issues.append(f"Futures {field.upper()} contains negative values.")
+                if (vals == 0).any():
+                    warnings.append(f"Futures {field.upper()} contains zero values; verify whether genuine.")
     score = max(0, 100 - 25*len(issues) - 8*len(warnings))
     status = "RED" if issues else ("AMBER" if warnings else "GREEN")
     checks.extend([f"{len(valid)} valid candle(s)", f"Latest candle: {latest.isoformat() if latest is not None else 'unavailable'}", f"Age: {age:.1f} minutes" if age is not None else "Age unavailable"])
@@ -80,14 +83,22 @@ def validate_futures_result(result, now=None, max_age_minutes=20):
     if not isinstance(result, dict):
         return {"status":"RED","score":0,"issues":["Futures result is not a dictionary."],"warnings":[],"checks":[]}
     analysis = result.get("analysis", result)
-    if not isinstance(analysis, dict): analysis = result
+    if not isinstance(analysis, dict):
+        analysis = result
     issues, warnings, checks = [], [], []
     for key, label in (("price","price"),("volume","volume"),("oi","open interest"),("vwap","VWAP")):
-        if _num(analysis.get(key)) is None:
+        value = _num(analysis.get(key))
+        if value is None:
             (warnings if key == "vwap" else issues).append(f"Futures {label} is unavailable or invalid.")
+        elif key in ("price",) and value <= 0:
+            issues.append("Futures price must be positive.")
+        elif key in ("volume", "oi") and value < 0:
+            issues.append(f"Futures {label} cannot be negative.")
     pc, oc = _num(analysis.get("price_change")), _num(analysis.get("oi_change"))
-    if pc is None: warnings.append("Price change unavailable; positioning classification cannot be independently confirmed.")
-    if oc is None: warnings.append("OI change unavailable; positioning classification cannot be independently confirmed.")
+    if pc is None:
+        warnings.append("Price change unavailable; positioning classification cannot be independently confirmed.")
+    if oc is None:
+        warnings.append("OI change unavailable; positioning classification cannot be independently confirmed.")
     if pc is not None and oc is not None:
         if oc > 0 and pc > 0: expected = "LONG BUILD-UP"
         elif oc > 0 and pc < 0: expected = "SHORT BUILD-UP"
@@ -95,13 +106,15 @@ def validate_futures_result(result, now=None, max_age_minutes=20):
         elif oc < 0 and pc < 0: expected = "LONG UNWINDING"
         else: expected = "NEUTRAL"
         actual = str(analysis.get("market_signal", analysis.get("signal", ""))).upper()
-        if actual and expected not in actual: issues.append(f"Position label mismatch: expected {expected}, displayed {actual}.")
+        if actual and expected not in actual:
+            issues.append(f"Position label mismatch: expected {expected}, displayed {actual}.")
         checks.append(f"Price/OI direction agrees with {expected}.")
     p, v = _num(analysis.get("price")), _num(analysis.get("vwap"))
     if p is not None and v is not None:
         expected_vwap = "ABOVE VWAP" if p > v else "BELOW VWAP" if p < v else "AT VWAP"
         actual_vwap = str(analysis.get("vwap_position", "")).upper()
-        if actual_vwap and actual_vwap != expected_vwap: issues.append(f"VWAP position mismatch: expected {expected_vwap}, displayed {actual_vwap}.")
+        if actual_vwap and actual_vwap != expected_vwap:
+            issues.append(f"VWAP position mismatch: expected {expected_vwap}, displayed {actual_vwap}.")
         checks.append(f"Price is {expected_vwap.lower()}.")
     candles = result.get("candles", result.get("data", analysis.get("candles")))
     candle_report = validate_candles(candles, "futures", now=now, max_age_minutes=max_age_minutes) if isinstance(candles, pd.DataFrame) else None
@@ -110,7 +123,17 @@ def validate_futures_result(result, now=None, max_age_minutes=20):
         warnings.extend(candle_report["warnings"])
         checks.extend(candle_report["checks"])
     else:
-        warnings.append("Underlying futures candle dataframe was not supplied for independent freshness validation.")
+        # The analysis timestamp is still checked if raw candles are unavailable.
+        latest = _timestamp(analysis.get("latest_time"))
+        current = _timestamp(now if now is not None else pd.Timestamp.now(tz=IST))
+        if latest is None:
+            warnings.append("Futures candle dataframe and valid latest_time were not supplied for independent freshness validation.")
+        elif current is not None:
+            age = (current - latest).total_seconds() / 60
+            if age < -2:
+                issues.append("Futures analysis timestamp is in the future.")
+            elif age > max_age_minutes and current.weekday() < 5 and OPEN <= current.time() <= CLOSE:
+                warnings.append(f"Futures analysis is {age:.1f} minutes old during regular-session hours.")
     score = max(0, 100-25*len(issues)-8*len(warnings))
     return {"status":"RED" if issues else ("AMBER" if warnings else "GREEN"),"score":score,"issues":issues,"warnings":warnings,"checks":checks}
 
@@ -125,4 +148,5 @@ def run_dashboard_audit(index_data, futures_data, now=None):
             reports[f"{name} futures"] = {"status":"AMBER","score":0,"issues":[],"warnings":["Futures data has not been fetched in this session."],"checks":[]}
     statuses = [r["status"] for r in reports.values()]
     overall = "RED" if "RED" in statuses else ("AMBER" if "AMBER" in statuses else "GREEN")
-    return {"overall_status":overall,"reports":reports,"generated_at":_timestamp(now or pd.Timestamp.now(tz=IST)).isoformat()}
+    generated = _timestamp(now if now is not None else pd.Timestamp.now(tz=IST))
+    return {"overall_status":overall,"reports":reports,"generated_at":generated.isoformat() if generated is not None else None}
