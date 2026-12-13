@@ -1,5 +1,11 @@
 import pandas as pd
-from signal_engine import evaluate_futures, evaluate_options, generate_signal
+from signal_engine import (
+    evaluate_futures,
+    evaluate_options,
+    evaluate_technical,
+    generate_signal,
+    safe_float,
+)
 
 
 def test_futures_engine_direct_result_is_recognised():
@@ -29,3 +35,65 @@ def test_all_three_engines_are_counted_when_available():
     assert result["available_engines"] == 3
     assert result["futures"]["available"] is True
     assert result["options"]["available"] is True
+def test_empty_technical_data_is_rejected():
+    result = evaluate_technical(pd.DataFrame())
+
+    assert result["available"] is False
+    assert result["score"] == 0
+
+
+def test_only_one_evidence_group_is_insufficient():
+    df = pd.DataFrame([{
+        "close": 25000,
+        "ema9": 24990,
+        "ema20": 24980,
+        "ema50": 24970,
+    }])
+
+    result = evaluate_technical(df)
+
+    assert result["available"] is False
+    assert result["evidence_groups"] == ["trend"]
+
+
+def test_two_independent_evidence_groups_are_accepted():
+    df = pd.DataFrame([{
+        "close": 25000,
+        "ema9": 24990,
+        "ema20": 24980,
+        "ema50": 24970,
+        "rsi14": 60,
+    }])
+
+    result = evaluate_technical(df)
+
+    assert result["available"] is True
+    assert "trend" in result["evidence_groups"]
+    assert "momentum" in result["evidence_groups"]
+
+
+def test_missing_indicators_cannot_create_false_signal():
+    df = pd.DataFrame([{
+        "close": 25000,
+        "ema9": None,
+        "ema20": None,
+        "ema50": None,
+        "ema200": None,
+        "rsi14": None,
+        "macd": None,
+        "macd_signal": None,
+        "vwap": None,
+        "supertrend": None,
+    }])
+
+    result = evaluate_technical(df)
+
+    assert result["available"] is False
+    assert result["score"] == 0
+    assert result["evidence_groups"] == []
+
+
+def test_safe_float_rejects_infinity():
+    assert safe_float(float("inf")) is None
+    assert safe_float(float("-inf")) is None
+    assert safe_float(float("nan")) is None
