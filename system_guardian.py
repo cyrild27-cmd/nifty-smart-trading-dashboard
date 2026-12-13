@@ -58,7 +58,8 @@ ENGINE_MAP = {
         "trade_journal.py",
     ],
     "7. Combined Intelligence": [
-        "signal_engine.py",
+    "signal_engine.py",
+    "combined_intelligence_engine.py",
     ],
 }
 
