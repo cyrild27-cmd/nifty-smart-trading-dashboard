@@ -238,6 +238,7 @@ class Guardian:
                     known_project_modules = {
                         "market_data",
                         "signal_engine",
+                        "combined_intelligence_engine",
                         "risk_engine",
                         "futures_engine",
                         "options_engine",
