@@ -227,9 +227,9 @@ def evaluate_options(options_result):
         intelligence = {}
     pcr = safe_float(intelligence.get("aggregate_pcr", options_result.get("aggregate_pcr")))
 
-    # Support the option-chain dataframe format stored by app_rebuilt.py.
+        # Support the option-chain dataframe format stored by app_rebuilt.py.
     chain = options_result.get("data", options_result.get("option_chain"))
-        if pcr is None and isinstance(chain, pd.DataFrame) and not chain.empty:
+    if pcr is None and isinstance(chain, pd.DataFrame) and not chain.empty:
         ce_col = next((c for c in ["CE OI", "CE_OI"] if c in chain.columns), None)
         pe_col = next((c for c in ["PE OI", "PE_OI"] if c in chain.columns), None)
 
