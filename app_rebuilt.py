@@ -867,18 +867,34 @@ if df is not None and not df.empty:
                         break
 
             # Options are selected independently in the Options section.
-            option_result = st.session_state["option_data"].get(index_name)
+                        option_result = st.session_state["option_data"].get(option_index)
 
-            signal_risk_estimate = (
-                max(0, entry - stop) * quantity
-                if entry > 0 and stop > 0 and quantity > 0
-                else None
-            )
-            risk_ok = (
-                signal_risk_estimate is not None
-                and signal_risk_estimate > 0
-                and signal_risk_estimate <= risk_limit
-            )
+                        # Cost-aware risk approval. Fail closed if validation fails.
+            risk_ok = False
+
+            if (
+                risk_engine is not None
+                and entry > 0
+                and stop > 0
+                and quantity > 0
+            ):
+                try:
+                    risk_check = risk_engine.calculate_position_size(
+                        entry_price=entry,
+                        stop_loss=stop,
+                        max_risk=risk_limit,
+                        lot_size=1,
+                        side="LONG",
+                        max_quantity=int(quantity)
+                    )
+
+                    risk_ok = (
+                        risk_check.get("risk_ok") is True
+                        and risk_check.get("quantity") == int(quantity)
+                    )
+
+                except Exception:
+                    risk_ok = False
             signal = signal_engine.generate_signal(
                 df,
                 futures_result=futures_result,
