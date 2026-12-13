@@ -1,6 +1,20 @@
+import importlib.util
+from pathlib import Path
 import unittest
 import pandas as pd
-import signal_engine as s
+
+# Load candidate engine under a private name.
+# This prevents it from shadowing the production signal_engine.py.
+_CANDIDATE_PATH = Path(__file__).with_name("signal_engine.py")
+_SPEC = importlib.util.spec_from_file_location(
+    "_repair_candidate_signal_engine", _CANDIDATE_PATH
+)
+
+if _SPEC is None or _SPEC.loader is None:
+    raise ImportError("Unable to load repair-candidate signal_engine.py")
+
+s = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(s)
 
 
 class CombinedEngineTests(unittest.TestCase):
