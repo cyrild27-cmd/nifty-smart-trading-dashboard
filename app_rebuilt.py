@@ -775,7 +775,7 @@ else:
 # =========================================================
 
 st.header("6. Market Regime Detection")
-
+regime_result = None
 if df is not None and not df.empty:
 
     if regime_engine is not None:
@@ -813,7 +813,7 @@ else:
 # =========================================================
 
 st.header("7. Multi-Timeframe Confirmation")
-
+mtf_result = None
 if df is not None and not df.empty:
 
     if multi_engine is not None:
@@ -848,39 +848,95 @@ else:
     st.info("Fetch market data first.")
 
 
+
+
+
 # =========================================================
-# 12. COMBINED TRADING SIGNAL
+# 12. SEVEN-ENGINE COMBINED INTELLIGENCE
 # =========================================================
 
-st.header("8. Combined Trading Intelligence")
+st.header("8. Seven-Engine Combined Intelligence")
 
 if df is not None and not df.empty:
 
-    if signal_engine is not None:
+    if combined_engine is None:
+        st.error("Central Combined Intelligence Engine is unavailable.")
 
+    else:
         try:
-
-            # Futures engine returns direct analysis dictionaries. Resolve the
-            # active index explicitly and accept legacy aliases.
+            # 1. Resolve futures data for the selected index.
             futures_result = futures_data.get(index_name)
+
             if futures_result is None:
-                aliases = {"NIFTY 50": ["NIFTY", "NIFTY FUT"],
-                           "BANK NIFTY": ["BANKNIFTY", "BANK NIFTY FUT"]}
+                aliases = {
+                    "NIFTY 50": ["NIFTY", "NIFTY FUT"],
+                    "BANK NIFTY": ["BANKNIFTY", "BANK NIFTY FUT"]
+                }
                 for key in aliases.get(index_name, []):
                     if key in futures_data:
                         futures_result = futures_data[key]
                         break
 
-                        # Options are selected independently in the Options section.
-            option_result = st.session_state["option_data"].get(option_index)
+            # 2. Accept options only for the selected index and
+            # only when their fetch timestamp is recent.
+            option_result = None
+            stored_option = st.session_state["option_data"].get(option_index)
 
-            # Cost-aware risk approval. Fail closed if validation fails.
-            risk_ok = False
+            if stored_option and option_index == index_name:
+                fetched_at = stored_option.get("fetched_at")
+
+                if fetched_at:
+                    option_time = pd.Timestamp(fetched_at)
+
+                    if option_time.tzinfo is None:
+                        option_time = option_time.tz_localize(IST)
+                    else:
+                        option_time = option_time.tz_convert(IST)
+
+                    option_age = (
+                        pd.Timestamp.now(tz=IST) - option_time
+                    ).total_seconds() / 60
+
+                    if 0 <= option_age <= 20:
+                        option_result = stored_option
+                    else:
+                        st.warning(
+                            "Options evidence excluded because it is stale "
+                            "or has an invalid timestamp."
+                        )
+                else:
+                    st.warning(
+                        "Options evidence excluded: fetch timestamp unavailable."
+                    )
+
+            elif stored_option:
+                st.warning(
+                    "Options evidence excluded: it belongs to a different index."
+                )
+
+            # 3. Calculate explicit, cost-aware risk approval.
+            risk_result = {
+                "risk_ok": False,
+                "message": "Risk approval not calculated."
+            }
+
+            valid_stop = (
+                stop < entry if trade_side == "LONG"
+                else stop > entry
+            )
+            valid_target = (
+                target > entry if trade_side == "LONG"
+                else target < entry
+            )
+
             if (
                 risk_engine is not None
                 and entry > 0
                 and stop > 0
+                and target > 0
                 and quantity > 0
+                and valid_stop
+                and valid_target
             ):
                 try:
                     risk_check = risk_engine.calculate_position_size(
@@ -892,49 +948,170 @@ if df is not None and not df.empty:
                         max_quantity=int(quantity)
                     )
 
-                    risk_ok = (
+                    risk_result = dict(risk_check)
+                    risk_result["risk_ok"] = (
                         risk_check.get("risk_ok") is True
                         and risk_check.get("quantity") == int(quantity)
                     )
 
-                except Exception:
-                    risk_ok = False
-            signal = signal_engine.generate_signal(
-                df,
+                    if not risk_result["risk_ok"]:
+                        risk_result["message"] = (
+                            "Requested quantity does not pass the full risk budget."
+                        )
+
+                except Exception as risk_error:
+                    risk_result = {
+                        "risk_ok": False,
+                        "message": f"Risk calculation failed: {risk_error}"
+                    }
+
+            # 4. Run the independent data-quality check.
+            quality_report = None
+
+            if quality_engine is not None:
+                try:
+                    quality_report = quality_engine.check_data_quality(
+                        df,
+                        max_age_minutes=20,
+                        expected_interval_minutes=5,
+                        instrument_type="index"
+                    )
+                    st.session_state["combined_quality_report"] = quality_report
+                except Exception as quality_error:
+                    st.warning(
+                        f"Data-quality check failed: {quality_error}"
+                    )
+
+            # 5. Run the full audit once, then isolate this index.
+            validation_report = None
+
+            if audit_engine is not None:
+                try:
+                    full_audit = audit_engine.run_dashboard_audit(
+                        st.session_state.get("market_data", {}),
+                        st.session_state.get("futures_data", {})
+                    )
+
+                    st.session_state["automated_audit_report"] = full_audit
+
+                    all_reports = full_audit.get("reports", {})
+                    selected_reports = {
+                        name: report
+                        for name, report in all_reports.items()
+                        if name.lower().startswith(index_name.lower())
+                    }
+
+                    selected_statuses = [
+                        str(report.get("status", "UNKNOWN")).upper()
+                        for report in selected_reports.values()
+                    ]
+
+                    if "RED" in selected_statuses:
+                        selected_status = "RED"
+                    elif "AMBER" in selected_statuses:
+                        selected_status = "AMBER"
+                    elif selected_statuses and all(
+                        status == "GREEN" for status in selected_statuses
+                    ):
+                        selected_status = "GREEN"
+                    else:
+                        selected_status = "UNKNOWN"
+
+                    validation_report = {
+                        "overall_status": selected_status,
+                        "reports": selected_reports
+                    }
+
+                except Exception as audit_error:
+                    st.warning(
+                        f"Independent validation failed: {audit_error}"
+                    )
+
+            # 6. Gather news headlines as context only.
+            news_items = st.session_state.get(
+                "market_news_items", []
+            )
+
+            # 7. Call the central seven-engine coordinator.
+            combined_result = combined_engine.build_combined_intelligence(
+                market_index=index_name,
+                technical_df=df,
                 futures_result=futures_result,
                 options_result=option_result,
-                risk_ok=risk_ok,
+                options_index=index_name if option_result else None,
+                regime_result=regime_result,
+                mtf_result=mtf_result,
+                news_items=news_items,
+                risk_result=risk_result,
+                data_quality_report=quality_report,
+                validation_report=validation_report,
+                strategy_validation=None,
                 max_data_age_minutes=20
             )
 
-            if isinstance(signal, dict):
+            st.session_state["combined_intelligence_result"] = combined_result
 
-                label = signal.get(
-                    "status",
-                    signal.get("signal", signal.get("decision", "WAIT"))
-                )
-
-                st.subheader(str(label))
-
-                st.json(signal)
-                st.caption("Engine availability: " + ", ".join(
-                    f"{name}={'available' if signal.get(name, {}).get('available') else 'unavailable'}"
-                    for name in ["technical", "futures", "options"]
-                ))
-
-            else:
-                st.write(signal)
-
-        except Exception as ex:
-            st.warning(
-                f"Signal calculation needs verification: {ex}"
+            # Display the central decision and its safety gates.
+            st.subheader(
+                "Decision: " + str(combined_result.get("decision", "WAIT"))
             )
 
-    else:
-        st.warning("Signal engine is unavailable.")
+            st.write(
+                "**Direction:**",
+                combined_result.get("direction", "UNKNOWN")
+            )
+            st.write(
+                "**Evidence score:**",
+                combined_result.get("score", 0)
+            )
+            st.write(
+                "**Confidence:**",
+                combined_result.get("confidence", "LOW")
+            )
+
+            st.write(
+                "**Paper-trade eligible:**",
+                combined_result.get("paper_trade_eligible", False)
+            )
+
+            st.caption(combined_result.get("explanation", ""))
+
+            st.markdown("#### Seven engine status")
+
+            for engine_name, engine_status in combined_result.get(
+                "engines", {}
+            ).items():
+                st.write(
+                    f"**{engine_name.replace('_', ' ').title()}:** "
+                    f"{engine_status.get('status', 'UNKNOWN')} — "
+                    f"{engine_status.get('detail', '')}"
+                )
+
+            if combined_result.get("conflicts"):
+                st.warning("Engine conflicts detected:")
+                for item in combined_result["conflicts"]:
+                    st.write("- " + str(item))
+
+            if combined_result.get("reasons"):
+                with st.expander("Supporting evidence"):
+                    for item in combined_result["reasons"]:
+                        st.write("- " + str(item))
+
+            if combined_result.get("warnings"):
+                with st.expander("Warnings and limitations"):
+                    for item in combined_result["warnings"]:
+                        st.write("- " + str(item))
+
+            st.info(combined_result.get("safety_notice", ""))
+
+        except Exception as ex:
+            st.error(
+                f"Combined Intelligence calculation needs correction: {ex}"
+            )
 
 else:
     st.info("Fetch market data first.")
+
 
 
 # =========================================================
@@ -943,7 +1120,7 @@ else:
 
 st.header("9. Risk Management")
 
-if entry > 0 and stop > 0:
+
 if entry > 0 and stop > 0:
 
     valid_stop = (
@@ -1228,15 +1405,21 @@ st.caption("Read-only checks for candle integrity, freshness, futures calculatio
 if audit_engine is None:
     st.error("Automated validation engine is unavailable. Check automated_validation_engine.py.")
 else:
-    # Recompute on every Streamlit rerun using the latest data already fetched.
-    # No separate audit click is required; fetching new data refreshes this report.
-    audit_report = audit_engine.run_dashboard_audit(
-        st.session_state.get("market_data", {}),
-        st.session_state.get("futures_data", {})
-    )
-    st.session_state["automated_audit_report"] = audit_report
-    if st.button("Re-run Audit", use_container_width=True):
-        st.rerun()
+        if st.button("Re-run Audit", use_container_width=True):
+        audit_report = audit_engine.run_dashboard_audit(
+            st.session_state.get("market_data", {}),
+            st.session_state.get("futures_data", {})
+        )
+        st.session_state["automated_audit_report"] = audit_report
+    else:
+        audit_report = st.session_state.get("automated_audit_report")
+
+        if audit_report is None:
+            audit_report = audit_engine.run_dashboard_audit(
+                st.session_state.get("market_data", {}),
+                st.session_state.get("futures_data", {})
+            )
+            st.session_state["automated_audit_report"] = audit_report
     if audit_report:
         overall = audit_report.get("overall_status", "AMBER")
         if overall == "GREEN": st.success("OVERALL AUDIT: GREEN — no blocking inconsistencies detected in the available data.")
