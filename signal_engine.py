@@ -163,8 +163,6 @@ def evaluate_technical(df):
     return result
 
 
-    result["available"] = True
-
 
 
 # -----------------------------------------
