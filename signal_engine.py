@@ -229,14 +229,35 @@ def evaluate_options(options_result):
 
     # Support the option-chain dataframe format stored by app_rebuilt.py.
     chain = options_result.get("data", options_result.get("option_chain"))
-    if pcr is None and isinstance(chain, pd.DataFrame) and not chain.empty:
+        if pcr is None and isinstance(chain, pd.DataFrame) and not chain.empty:
         ce_col = next((c for c in ["CE OI", "CE_OI"] if c in chain.columns), None)
         pe_col = next((c for c in ["PE OI", "PE_OI"] if c in chain.columns), None)
-        if ce_col and pe_col:
-            ce = pd.to_numeric(chain[ce_col], errors="coerce").fillna(0).sum()
-            pe = pd.to_numeric(chain[pe_col], errors="coerce").fillna(0).sum()
-            pcr = float(pe / ce) if ce > 0 else None
 
+        if not ce_col or not pe_col:
+            result["warnings"].append(
+                "Both call and put OI columns are required for PCR."
+            )
+            return result
+
+        ce = pd.to_numeric(chain[ce_col], errors="coerce")
+        pe = pd.to_numeric(chain[pe_col], errors="coerce")
+
+        if ce.isna().any() or pe.isna().any() or (ce < 0).any() or (pe < 0).any():
+            result["warnings"].append(
+                "Option OI is incomplete or invalid; PCR withheld."
+            )
+            return result
+
+        total_ce = ce.sum()
+        total_pe = pe.sum()
+
+        if total_ce <= 0:
+            result["warnings"].append(
+                "Call OI total is zero; PCR unavailable."
+            )
+            return result
+
+        pcr = float(total_pe / total_ce)
     if pcr is None:
         result["warnings"].append("Aggregate PCR unavailable; option-chain data not yet loaded or invalid.")
         return result
