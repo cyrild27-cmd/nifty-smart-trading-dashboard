@@ -866,12 +866,11 @@ if df is not None and not df.empty:
                         futures_result = futures_data[key]
                         break
 
-            # Options are selected independently in the Options section.
-                        option_result = st.session_state["option_data"].get(option_index)
+                        # Options are selected independently in the Options section.
+            option_result = st.session_state["option_data"].get(option_index)
 
-                        # Cost-aware risk approval. Fail closed if validation fails.
+            # Cost-aware risk approval. Fail closed if validation fails.
             risk_ok = False
-
             if (
                 risk_engine is not None
                 and entry > 0
