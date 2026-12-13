@@ -281,6 +281,7 @@ def evaluate_options(options_result):
 # DATA FRESHNESS CHECK
 # -----------------------------------------
 
+
 def check_data_freshness(df, max_age_minutes=20):
 
     if df is None or df.empty:
@@ -313,17 +314,36 @@ def check_data_freshness(df, max_age_minutes=20):
             now - latest_time
         ).total_seconds() / 60
 
-        # Do not flag future timestamps as stale.
         if age_minutes < -2:
-            return False, "Candle timestamp is unexpectedly in the future."
-
-        if age_minutes > max_age_minutes:
             return False, (
-                f"Technical data is stale "
-                f"({age_minutes:.0f} minutes old)."
+                "Candle timestamp is unexpectedly in the future."
             )
 
-        return True, "Technical data is recent."
+        # Normal NSE trading session: Monday to Friday,
+        # 09:15 to 15:30 IST.
+        current_minutes = now.hour * 60 + now.minute
+        session_open = (
+            now.weekday() < 5
+            and 555 <= current_minutes <= 930
+        )
+
+        # During market hours, require recent candles.
+        if session_open:
+            if age_minutes > max_age_minutes:
+                return False, (
+                    f"Technical data is stale "
+                    f"({age_minutes:.0f} minutes old)."
+                )
+
+            return True, "Technical data is recent."
+
+        # Outside normal trading hours, allow historical
+        # candles for review, without calling them live.
+        return True, (
+            "Market is outside normal trading hours. "
+            "Historical data is permitted for review, "
+            "not treated as live market data."
+        )
 
     except Exception:
         return False, "Unable to verify data freshness."
