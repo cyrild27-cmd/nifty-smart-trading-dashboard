@@ -55,7 +55,10 @@ def _mtf_direction(mtf_result: Any) -> str | None:
 def _report_status(report: Any, default: str = "UNKNOWN") -> str:
     if not _is_dict(report):
         return default
-    return str(report.get("status", default)).upper().strip()
+
+    status = report.get("status") or report.get("overall_status", default)
+
+    return str(status).upper().strip()
 
 
 def _validation_is_red(report: Any) -> bool:
