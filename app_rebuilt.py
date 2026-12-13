@@ -1403,7 +1403,7 @@ st.header("15. Automated Data Validation Audit")
 st.caption("Read-only checks for candle integrity, freshness, futures calculations and missing data. This audit does not generate orders or guarantee trading signals.")
 
 
-if audit_engine is None:
+
 if audit_engine is None:
     st.error(
         "Automated validation engine is unavailable. "
