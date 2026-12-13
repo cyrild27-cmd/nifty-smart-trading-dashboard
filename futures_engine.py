@@ -5,7 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from market_data import fetch_candle_data
-
+from timestamp_utils import to_ist_series
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -172,10 +172,9 @@ def analyse_futures_candles(df):
                 f"Missing futures column: {col}"
             )
 
-    df["time"] = pd.to_datetime(
-        df["time"],
-        errors="coerce"
-    )
+    # Normalize exchange timestamps consistently.
+    # Naive timestamps are interpreted as IST; aware timestamps are converted to IST.
+    df["time"] = to_ist_series(df["time"], index=df.index)
 
     for col in [
         "high",
