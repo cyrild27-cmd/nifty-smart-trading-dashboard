@@ -56,6 +56,7 @@ backtest_engine = load_module("Backtesting_Engine")
 journal_engine = load_module("trade_journal")
 performance_engine = load_module("performance_engine")
 news_engine = load_module("market_news")
+combined_engine = load_module("combined_intelligence_engine")
 chart_engine = load_module("chart_engine")
 
 # Essential modules must be available before the dashboard can present
@@ -80,6 +81,7 @@ OPTIONAL_MODULES = {
     "trade_journal": journal_engine,
     "performance_engine": performance_engine,
     "market_news": news_engine,
+    "combined_intelligence_engine": combined_engine,
 }
 
 failed_critical = [name for name, module in CRITICAL_MODULES.items() if module is None]
@@ -160,7 +162,10 @@ stop = st.sidebar.number_input(
     value=0.0,
     step=0.05
 )
-
+trade_side = st.sidebar.selectbox(
+    "Trade Direction",
+    ["LONG", "SHORT"]
+)
 target = st.sidebar.number_input(
     "Target Premium (₹)",
     min_value=0.0,
@@ -883,7 +888,7 @@ if df is not None and not df.empty:
                         stop_loss=stop,
                         max_risk=risk_limit,
                         lot_size=1,
-                        side="LONG",
+                        side=trade_side,
                         max_quantity=int(quantity)
                     )
 
@@ -939,67 +944,91 @@ else:
 st.header("9. Risk Management")
 
 if entry > 0 and stop > 0:
+if entry > 0 and stop > 0:
 
-    estimated_loss = max(
-        0,
-        entry - stop
-    ) * quantity
+    valid_stop = (
+        stop < entry if trade_side == "LONG"
+        else stop > entry
+    )
 
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.metric(
-            "Estimated Loss Before Charges",
-            f"₹{estimated_loss:,.2f}"
-        )
-
-    with col2:
-        st.metric(
-            "Risk Budget",
-            f"₹{risk_limit:,.2f}"
-        )
-
-    if estimated_loss > risk_limit:
+    if not valid_stop:
         st.error(
-            "Risk limit exceeded. Reduce quantity or reconsider the trade."
+            f"Invalid stop loss for a {trade_side} trade. "
+            "LONG requires stop below entry; SHORT requires stop above entry."
         )
     else:
-        st.success("Estimated loss is within the configured risk limit.")
+        estimated_loss = abs(entry - stop) * quantity
 
-    if target > entry:
+        col1, col2 = st.columns(2)
 
-        reward = (target - entry) * quantity
+        with col1:
+            st.metric(
+                "Estimated Loss Before Charges",
+                f"₹{estimated_loss:,.2f}"
+            )
 
-        reward_risk = (
-            reward / estimated_loss
-            if estimated_loss > 0
-            else None
+        with col2:
+            st.metric(
+                "Risk Budget",
+                f"₹{risk_limit:,.2f}"
+            )
+
+        if estimated_loss > risk_limit:
+            st.error(
+                "Risk limit exceeded. Reduce quantity or reconsider the trade."
+            )
+        else:
+            st.success(
+                "Estimated loss is within the configured risk limit."
+            )
+
+        valid_target = (
+            target > entry if trade_side == "LONG"
+            else target < entry
         )
 
-        if reward_risk is not None:
-            st.metric(
-                "Indicative Reward / Risk",
-                f"{reward_risk:.2f}:1"
+        if target > 0 and valid_target:
+            reward = abs(target - entry) * quantity
+
+            reward_risk = (
+                reward / estimated_loss
+                if estimated_loss > 0
+                else None
             )
 
-    if risk_engine is not None:
-        try:
-            sizing = risk_engine.calculate_position_size(
-                entry_price=entry,
-                stop_loss=stop,
-                max_risk=risk_limit,
-                lot_size=1,
-                side="LONG",
-                max_quantity=int(quantity)
+            if reward_risk is not None:
+                st.metric(
+                    "Indicative Reward / Risk",
+                    f"{reward_risk:.2f}:1"
+                )
+        elif target > 0:
+            st.warning(
+                f"Invalid target for a {trade_side} trade."
             )
-            st.write(
-                f"Risk-engine quantity estimate: {sizing.get('quantity', 0)} "
-                f"| Estimated risk: ₹{sizing.get('estimated_loss', 0):,.2f}"
-            )
-            st.caption(sizing.get("message", ""))
-        except Exception as ex:
-            st.caption(f"Advanced risk calculation unavailable: {ex}")
 
+        if risk_engine is not None:
+            try:
+                sizing = risk_engine.calculate_position_size(
+                    entry_price=entry,
+                    stop_loss=stop,
+                    max_risk=risk_limit,
+                    lot_size=1,
+                    side=trade_side,
+                    max_quantity=int(quantity)
+                )
+
+                st.write(
+                    f"Risk-engine quantity estimate: "
+                    f"{sizing.get('quantity', 0)} "
+                    f"| Estimated risk: "
+                    f"₹{sizing.get('estimated_loss', 0):,.2f}"
+                )
+                st.caption(sizing.get("message", ""))
+
+            except Exception as ex:
+                st.caption(
+                    f"Advanced risk calculation unavailable: {ex}"
+                )
 else:
     st.info(
         "Enter entry and stop premiums in the sidebar "
