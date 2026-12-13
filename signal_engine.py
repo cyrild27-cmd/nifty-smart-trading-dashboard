@@ -320,7 +320,7 @@ def generate_signal(
     technical_df,
     futures_result=None,
     options_result=None,
-    risk_ok=True,
+    risk_ok=False,
     max_data_age_minutes=20
 ):
 
