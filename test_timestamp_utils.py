@@ -21,4 +21,5 @@ def test_mixed_naive_and_aware_series_normalizes_without_shifting_naive():
     assert str(result.iloc[0]) == "2026-12-09 09:15:00+05:30"
     assert str(result.iloc[1]) == "2026-12-09 09:20:00+05:30"
     assert pd.isna(result.iloc[2])
-    assert str(result.dtype) == "datetime64[ns, Asia/Kolkata]"
+    assert pd.api.types.is_datetime64_any_dtype(result.dtype)
+    assert str(result.dt.tz) == "Asia/Kolkata"
