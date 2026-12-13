@@ -1,3 +1,4 @@
+import math
 import pandas as pd
 
 
@@ -8,10 +9,10 @@ import pandas as pd
 def safe_float(value):
     try:
         number = float(value)
-        if pd.isna(number):
+        if not math.isfinite(number):
             return None
         return number
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
