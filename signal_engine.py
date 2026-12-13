@@ -22,19 +22,21 @@ def get_latest_technical_data(df):
     return df.iloc[-1]
 
 
+
 def evaluate_technical(df):
     """
     Evaluates technical indicators.
 
-    Positive score = bullish evidence
-    Negative score = bearish evidence
+    Technical availability requires at least two independent
+    evidence groups: trend, momentum, and price confirmation.
     """
 
     result = {
         "score": 0,
         "available": False,
         "reasons": [],
-        "warnings": []
+        "warnings": [],
+        "evidence_groups": []
     }
 
     latest = get_latest_technical_data(df)
@@ -44,6 +46,122 @@ def evaluate_technical(df):
             "Technical candle data unavailable."
         )
         return result
+
+    close = safe_float(latest.get("close"))
+    ema9 = safe_float(latest.get("ema9"))
+    ema20 = safe_float(latest.get("ema20"))
+    ema50 = safe_float(latest.get("ema50"))
+    ema200 = safe_float(latest.get("ema200"))
+    rsi = safe_float(latest.get("rsi14"))
+    macd = safe_float(latest.get("macd"))
+    macd_signal = safe_float(latest.get("macd_signal"))
+    vwap = safe_float(latest.get("vwap"))
+    supertrend = safe_float(latest.get("supertrend"))
+
+    score = 0
+    trend_available = False
+    momentum_available = False
+    confirmation_available = False
+
+    # EMA structure: trend evidence
+    if all(x is not None for x in [close, ema9, ema20, ema50]):
+        trend_available = True
+
+        if close > ema9 > ema20 > ema50:
+            score += 2
+            result["reasons"].append("Bullish EMA alignment.")
+
+        elif close < ema9 < ema20 < ema50:
+            score -= 2
+            result["reasons"].append("Bearish EMA alignment.")
+
+        else:
+            result["reasons"].append("EMA alignment is mixed.")
+
+    # Long-term trend
+    if close is not None and ema200 is not None:
+        trend_available = True
+
+        if close > ema200:
+            score += 1
+            result["reasons"].append("Price is above EMA 200.")
+        else:
+            score -= 1
+            result["reasons"].append("Price is below EMA 200.")
+
+    # RSI: momentum evidence
+    if rsi is not None and 0 <= rsi <= 100:
+        momentum_available = True
+
+        if 50 < rsi < 70:
+            score += 1
+            result["reasons"].append("RSI supports bullish momentum.")
+
+        elif 30 < rsi < 50:
+            score -= 1
+            result["reasons"].append("RSI indicates weak momentum.")
+
+        elif rsi >= 70:
+            result["warnings"].append("RSI is overbought.")
+
+        elif rsi <= 30:
+            result["warnings"].append("RSI is oversold.")
+
+    # MACD: momentum evidence
+    if macd is not None and macd_signal is not None:
+        momentum_available = True
+
+        if macd > macd_signal:
+            score += 1
+            result["reasons"].append("MACD is above its signal line.")
+        else:
+            score -= 1
+            result["reasons"].append("MACD is below its signal line.")
+
+    # VWAP: price confirmation
+    if close is not None and vwap is not None:
+        confirmation_available = True
+
+        if close > vwap:
+            score += 1
+            result["reasons"].append("Price is above VWAP.")
+        else:
+            score -= 1
+            result["reasons"].append("Price is below VWAP.")
+
+    # Supertrend: price confirmation
+    if close is not None and supertrend is not None:
+        confirmation_available = True
+
+        if close > supertrend:
+            score += 1
+            result["reasons"].append("Supertrend is bullish.")
+        else:
+            score -= 1
+            result["reasons"].append("Supertrend is bearish.")
+
+    if trend_available:
+        result["evidence_groups"].append("trend")
+
+    if momentum_available:
+        result["evidence_groups"].append("momentum")
+
+    if confirmation_available:
+        result["evidence_groups"].append("price_confirmation")
+
+    # Require at least two independent evidence groups.
+    if len(result["evidence_groups"]) < 2:
+        result["warnings"].append(
+            "Insufficient technical evidence. "
+            "At least two independent evidence groups are required."
+        )
+        return result
+
+    result["available"] = True
+    result["score"] = score
+
+    return result
+
 
     result["available"] = True
 
