@@ -905,7 +905,7 @@ else:
 # =========================================================
 
 st.header("8. Seven-Engine Combined Intelligence")
-
+active_lot_size = None
 if df is not None and not df.empty:
 
     if combined_engine is None:
@@ -948,6 +948,19 @@ if df is not None and not df.empty:
 
                     if 0 <= option_age <= 20:
                         option_result = stored_option
+                        candidate_lot_size = stored_option.get("lot_size")
+
+                    if (
+                       isinstance(candidate_lot_size, int)
+                       and not isinstance(candidate_lot_size, bool)
+                       and candidate_lot_size > 0
+                    ):
+                        active_lot_size = candidate_lot_size
+                   else:
+                       st.warning(
+                           "Verified option lot size unavailable. "
+                           "Risk approval is blocked."
+                     )
                     else:
                         st.warning(
                             "Options evidence excluded because it is stale "
