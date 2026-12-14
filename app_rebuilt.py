@@ -3,6 +3,7 @@ import pandas as pd
 import numpy as np
 import requests
 import importlib
+from streamlit_autorefresh import st_autorefresh
 try:
     import plotly.graph_objects as go
 except Exception:
@@ -312,7 +313,41 @@ def get_latest(df, column):
         return None
 
     return safe_number(df.iloc[-1][column])
+# =========================================================
+# AUTOMATIC INDEX DATA REFRESH
+# =========================================================
 
+now_ist = pd.Timestamp.now(tz=IST)
+current_minutes = now_ist.hour * 60 + now_ist.minute
+
+market_session_open = (
+    now_ist.weekday() < 5
+    and 555 <= current_minutes <= 930
+)
+
+if "last_auto_refresh_count" not in st.session_state:
+    st.session_state["last_auto_refresh_count"] = {}
+
+if market_session_open and token:
+    auto_refresh_count = st_autorefresh(
+        interval=60_000,
+        key=f"index_auto_refresh_{index_name}"
+    )
+
+    previous_count = st.session_state["last_auto_refresh_count"].get(
+        index_name
+    )
+
+    if previous_count != auto_refresh_count:
+        st.session_state["last_auto_refresh_count"][index_name] = (
+            auto_refresh_count
+        )
+        get_data()
+
+    st.caption("Automatic index refresh: every 60 seconds during scheduled market hours.")
+
+else:
+    st.caption("Automatic index refresh is paused outside scheduled market hours.")
 
 # =========================================================
 # 6. MARKET OVERVIEW
