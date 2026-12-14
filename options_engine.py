@@ -85,7 +85,64 @@ def fetch_option_expiries(token, index_name):
         raise RuntimeError("No valid option expiry found.")
 
     return sorted(expiries)
+def fetch_option_lot_size(token, index_name, expiry_date):
+    """
+    Fetch the verified lot size for the selected index and expiry.
+    Fail closed if contracts are missing or lot sizes conflict.
+    """
 
+    if index_name not in INDEX_KEYS:
+        raise ValueError("Invalid index selected.")
+
+    response = requests.get(
+        OPTION_CONTRACT_URL,
+        headers=get_headers(token),
+        params={
+            "instrument_key": INDEX_KEYS[index_name]
+        },
+        timeout=30
+    )
+
+    response.raise_for_status()
+    result = response.json()
+
+    if result.get("status") != "success":
+        raise RuntimeError("Unable to fetch option contract lot size.")
+
+    requested_expiry = _parse_expiry_date(expiry_date)
+    if requested_expiry is None:
+        raise ValueError("Invalid option expiry date.")
+
+    lot_sizes = set()
+
+    for contract in result.get("data", []):
+        contract_expiry = _parse_expiry_date(
+            contract.get("expiry")
+        )
+
+        if contract_expiry != requested_expiry:
+            continue
+
+        try:
+            lot_size = int(contract.get("lot_size"))
+        except (TypeError, ValueError):
+            continue
+
+        if lot_size > 0:
+            lot_sizes.add(lot_size)
+
+    if not lot_sizes:
+        raise RuntimeError(
+            "Verified lot size unavailable for selected expiry."
+        )
+
+    if len(lot_sizes) != 1:
+        raise RuntimeError(
+            "Conflicting contract lot sizes found."
+            "Paper-trade risk approval is blocked."
+        )
+
+    return lot_sizes.pop()
 
 def fetch_option_chain(token, index_name, expiry_date):
 
