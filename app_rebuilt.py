@@ -125,11 +125,20 @@ for key, value in defaults.items():
 
 st.sidebar.title("Dashboard Controls")
 
-token = st.sidebar.text_input(
-    "Upstox Access Token",
-    type="password",
-    help="Enter your token here. Never share it."
-)
+try:
+    saved_token = st.secrets.get("UPSTOX_ACCESS_TOKEN", "")
+except Exception:
+    saved_token = ""
+
+if saved_token:
+    token = saved_token
+    st.sidebar.success("Upstox Analytics Token loaded securely.")
+else:
+    token = st.sidebar.text_input(
+        "Upstox Access Token",
+        type="password",
+        help="Enter your token here. Never share it."
+    )
 
 st.sidebar.divider()
 
