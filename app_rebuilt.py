@@ -152,10 +152,11 @@ st.sidebar.divider()
 st.sidebar.subheader("Risk Controls")
 
 risk_limit = st.sidebar.number_input(
-    "Maximum Risk per Trade (₹)",
-    min_value=100,
-    value=7500,
-    step=100
+    "Enter Maximum Risk per Trade (₹)",
+    min_value=0,
+    value=0,
+    step=100,
+    help="Enter your own per-trade risk limit. A zero value blocks risk approval until you enter a positive amount."
 )
 
 entry = st.sidebar.number_input(
