@@ -946,7 +946,7 @@ if df is not None and not df.empty:
                         pd.Timestamp.now(tz=IST) - option_time
                     ).total_seconds() / 60
 
-                   if 0 <= option_age <= 20:
+                    if 0 <= option_age <= 20:
                         option_result = stored_option
                         candidate_lot_size = stored_option.get("lot_size")
 
