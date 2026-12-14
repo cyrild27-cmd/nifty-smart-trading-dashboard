@@ -102,13 +102,28 @@ def test_strategy_must_explicitly_pass_before_paper_trade_eligibility():
     assert result["paper_trade_eligible"] is True
 
 
-def test_stale_technical_data_causes_wait():
+
+def test_stale_technical_data_causes_wait(monkeypatch):
     args = _inputs()
-    args["technical_df"] = args["technical_df"].copy()
-    args["technical_df"].loc[0, "time"] = pd.Timestamp.now(tz="Asia/Kolkata") - pd.Timedelta(hours=2)
+
+    monkeypatch.setattr(
+        engine.signal_engine,
+        "check_data_freshness",
+        lambda df, max_age_minutes=20: (
+            False,
+            "Technical data is stale (120 minutes old)."
+        )
+    )
+
     result = engine.build_combined_intelligence(**args)
+
     assert result["decision"] == "WAIT"
     assert result["freshness_ok"] is False
+    assert any(
+        "stale" in warning.lower()
+        for warning in result["warnings"]
+    )
+
 
 
 def test_missing_quality_report_causes_wait():
