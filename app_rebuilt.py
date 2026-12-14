@@ -740,6 +740,9 @@ if expiry_list:
                 option_result = options_engine.fetch_complete_option_analysis(
                     token, option_index, selected_expiry
                 )
+                verified_lot_size = options_engine.fetch_option_lot_size(
+                    token, option_index, selected_expiry
+                )
                 option_df = option_result["option_chain"].copy()
                 intelligence = option_result["intelligence"]
 
@@ -778,6 +781,7 @@ if expiry_list:
                     "option_chain": option_df,
                     "intelligence": intelligence,
                     "expiry": selected_expiry,
+                    "lot_size": verified_lot_size,
                     "fetched_at": pd.Timestamp.now(tz=IST).isoformat(),
                 }
             except Exception as ex:
