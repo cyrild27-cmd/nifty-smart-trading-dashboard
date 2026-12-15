@@ -1,6 +1,6 @@
 import pandas as pd
 
-from automated_validation_engine import run_dashboard_audit
+from automated_validation_engine import run_dashboard_audit, validate_candles
 
 
 NOW = "2026-12-09 13:30+05:30"
@@ -50,3 +50,9 @@ def test_invalid_selected_index_ohlc_remains_red():
     )
     assert report["reports"]["NIFTY 50 index"]["status"] == "RED"
     assert report["overall_status"] == "RED"
+
+def test_cash_index_volume_vwap_note_is_informational_not_amber():
+    report = validate_candles(candles(), "index", now=NOW)
+    assert report["status"] == "GREEN"
+    assert not report["warnings"]
+    assert any("volume and VWAP are optional" in item for item in report["checks"])
