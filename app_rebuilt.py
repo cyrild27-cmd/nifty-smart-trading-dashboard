@@ -991,7 +991,7 @@ if df is not None and not df.empty:
                 else target < entry
             )
 
-             if (
+            if (
                 risk_engine is not None
                 and active_lot_size is not None
                 and risk_limit > 0
@@ -1256,7 +1256,7 @@ if entry > 0 and stop > 0:
                 f"Invalid target for a {trade_side} trade."
             )
 
-                if risk_engine is not None and active_lot_size is not None and risk_limit > 0:
+        if risk_engine is not None and active_lot_size is not None and risk_limit > 0:
             try:
                 sizing = risk_engine.calculate_position_size(
                     entry_price=entry,
