@@ -47,6 +47,7 @@ def test_risk_failure_blocks_trade():
     args["risk_result"] = {"risk_ok": False}
     result = engine.build_combined_intelligence(**args)
     assert result["decision"] == "NO TRADE"
+    assert result["confidence"] == "NOT APPLICABLE"
 
 
 def test_poor_data_quality_blocks_setup():
