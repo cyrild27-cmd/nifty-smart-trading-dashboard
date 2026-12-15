@@ -1727,6 +1727,24 @@ if paper_engine is not None and journal_engine is not None:
                             "Requested paper quantity exceeds approved risk sizing."
                         )
 
+                    if not gate_errors:
+                        reward_risk_check = risk_engine.calculate_trade_risk(
+                            entry_price=paper_entry,
+                            stop_loss=paper_stop,
+                            target_price=paper_target,
+                            quantity=int(paper_qty),
+                            side=paper_side,
+                            brokerage_per_order=20,
+                            slippage_per_unit=0,
+                            number_of_orders=2,
+                        )
+                        net_reward_risk = reward_risk_check.get("reward_risk")
+                        if net_reward_risk is None or net_reward_risk < 3.0:
+                            gate_errors.append(
+                                "Cost-adjusted reward/risk must be at least 1:3. "
+                                f"Current ratio: {net_reward_risk if net_reward_risk is not None else 'unavailable'}."
+                            )
+
                 except Exception as ex:
                     gate_errors.append(
                         f"Paper risk calculation failed: {ex}"
