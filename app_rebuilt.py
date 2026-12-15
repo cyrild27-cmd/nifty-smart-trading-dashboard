@@ -1504,7 +1504,7 @@ if backtest_engine is not None:
                     reward_risk=2.0, atr_multiplier=2.0,
                     brokerage_per_order=20, slippage_points=0.5, allow_short=True
                 )
-                    profit_factor_value = backtest.get("profit_factor", 0)
+                profit_factor_value = backtest.get("profit_factor", 0)
                 try:
                     profit_factor_value = float(profit_factor_value)
                 except (TypeError, ValueError):
