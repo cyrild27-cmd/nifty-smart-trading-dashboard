@@ -836,10 +836,17 @@ if news_items:
     if st.session_state.get("market_news_refreshed"):
         st.caption(f"Last refreshed: {st.session_state['market_news_refreshed']}")
     for item in news_items:
-        st.markdown(f"**{item.get('headline', 'Headline unavailable')}**")
+        headline = item.get("headline", "Headline unavailable")
+        st.markdown(f"**{headline}**")
         st.caption(f"{item.get('category', 'Market news')} | {item.get('publisher', 'Publisher not identified')} | {item.get('published', 'Time unavailable')}")
+        if news_engine is not None and callable(getattr(news_engine, "assess_market_impact", None)):
+            impact = news_engine.assess_market_impact(headline)
+            st.write(f"**Possible market context: {impact['impact']}** | Confidence: {impact['confidence']}")
+            st.caption(impact["likely_effect"])
+            st.caption(impact["disclaimer"])
+        else:
+            st.caption("Market-impact assessment unavailable; headline is informational only.")
         st.markdown(f"[Read original report]({item.get('link', '#')})")
-        st.caption("Headline only — independently verify facts and assess actual market reaction.")
         st.divider()
 else:
     st.info("Select Refresh Market News to load recent headlines. News is not fetched automatically.")
