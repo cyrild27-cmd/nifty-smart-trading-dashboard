@@ -346,6 +346,16 @@ market_session_open = (
 
 if "last_auto_refresh_count" not in st.session_state:
     st.session_state["last_auto_refresh_count"] = {}
+if "initial_market_fetch_attempted" not in st.session_state:
+    st.session_state["initial_market_fetch_attempted"] = {}
+
+# Load the latest available candles once on first visit, including after hours.
+# Recurring refresh remains restricted to scheduled market hours.
+if token and not st.session_state["initial_market_fetch_attempted"].get(index_name, False):
+    st.session_state["initial_market_fetch_attempted"][index_name] = True
+    cached_df = st.session_state["market_data"].get(index_name)
+    if cached_df is None or cached_df.empty:
+        get_data()
 
 if market_session_open and token:
     auto_refresh_count = st_autorefresh(
@@ -353,20 +363,17 @@ if market_session_open and token:
         key=f"index_auto_refresh_{index_name}"
     )
 
-    previous_count = st.session_state["last_auto_refresh_count"].get(
-        index_name
-    )
-
-    if previous_count != auto_refresh_count:
-        st.session_state["last_auto_refresh_count"][index_name] = (
-            auto_refresh_count
-        )
+    previous_count = st.session_state["last_auto_refresh_count"].get(index_name)
+    if previous_count is None:
+        # The initial fetch above already handled the first load.
+        st.session_state["last_auto_refresh_count"][index_name] = auto_refresh_count
+    elif previous_count != auto_refresh_count:
+        st.session_state["last_auto_refresh_count"][index_name] = auto_refresh_count
         get_data()
 
-    st.caption("Automatic index refresh: every 60 seconds during scheduled market hours.")
-
+    st.caption("Latest Upstox candles refresh every 60 seconds during scheduled market hours; this is not a tick-by-tick WebSocket feed.")
 else:
-    st.caption("Automatic index refresh is paused outside scheduled market hours.")
+    st.caption("Scheduled automatic refresh is paused outside market hours. The latest available candles are loaded once when the dashboard first opens.")
 
 # =========================================================
 # 6. MARKET OVERVIEW
@@ -1081,7 +1088,8 @@ if df is not None and not df.empty:
                 try:
                     full_audit = audit_engine.run_dashboard_audit(
                         st.session_state.get("market_data", {}),
-                        st.session_state.get("futures_data", {})
+                        st.session_state.get("futures_data", {}),
+            selected_index=index_name
                     )
 
                     st.session_state["automated_audit_report"] = full_audit
@@ -1899,7 +1907,8 @@ else:
     if st.button("Re-run Audit", use_container_width=True):
         audit_report = audit_engine.run_dashboard_audit(
             st.session_state.get("market_data", {}),
-            st.session_state.get("futures_data", {})
+            st.session_state.get("futures_data", {}),
+            selected_index=index_name
         )
         st.session_state["automated_audit_report"] = audit_report
     else:
@@ -1908,7 +1917,8 @@ else:
         if audit_report is None:
             audit_report = audit_engine.run_dashboard_audit(
                 st.session_state.get("market_data", {}),
-                st.session_state.get("futures_data", {})
+                st.session_state.get("futures_data", {}),
+            selected_index=index_name
             )
             st.session_state["automated_audit_report"] = audit_report
 
