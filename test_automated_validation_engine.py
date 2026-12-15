@@ -9,8 +9,9 @@ def sample():
 def test_index_volume_not_required():
     d=sample().drop(columns=["volume","oi"])
     r=validate_candles(d,"index",now="2026-12-09 13:30+05:30")
-    assert r["status"] != "RED"
-    assert any("not required" in w for w in r["warnings"])
+    assert r["status"] == "GREEN"
+    assert not r["warnings"]
+    assert any("volume and VWAP are optional" in item for item in r["checks"])
 
 
 def test_bad_ohlc_is_red():
