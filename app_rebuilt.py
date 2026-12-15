@@ -1157,7 +1157,7 @@ if df is not None and not df.empty:
                 combined_result.get("score", 0)
             )
             
-                        # Explain exactly where the combined evidence score comes from.
+            # Explain exactly where the combined evidence score comes from.
             score_parts = combined_result.get("score_components", {})
 
             st.markdown("#### Evidence score breakdown")
