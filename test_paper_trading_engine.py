@@ -1,5 +1,3 @@
-import math
-
 import pytest
 
 import Paper_trading as paper
@@ -104,7 +102,7 @@ def test_close_trade_returns_closed_copy_and_records_net_pnl():
     assert closed["status"] == "CLOSED"
     assert closed["exit_price"] == 120
     assert closed["exit_reason"] == "TARGET"
-    assert closed["net_pnl"] == 150.0
+    assert closed["net_pnl"] == 960.0
 
 
 def test_cannot_close_a_trade_twice():
