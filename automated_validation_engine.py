@@ -60,7 +60,10 @@ def validate_candles(df, instrument_type="index", now=None, max_age_minutes=20):
     elif session_open and age is not None and age > max_age_minutes:
         warnings.append(f"Latest candle is {age:.1f} minutes old during regular-session hours.")
     if kind == "index":
-        warnings.append("Index volume and VWAP are not required from cash-index candles; validate these using the matching futures feed.")
+        checks.append(
+            "Cash-index volume and VWAP are optional; validate volume/VWAP "
+            "from the matching futures feed when available."
+        )
     elif kind == "futures":
         for field in ("volume", "oi"):
             if field not in d.columns:
