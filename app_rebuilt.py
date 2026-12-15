@@ -991,7 +991,7 @@ if df is not None and not df.empty:
                 else target < entry
             )
 
-                        if (
+             if (
                 risk_engine is not None
                 and active_lot_size is not None
                 and risk_limit > 0
