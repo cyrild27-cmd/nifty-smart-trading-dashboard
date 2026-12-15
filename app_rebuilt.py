@@ -76,6 +76,32 @@ backtest_engine = load_module("Backtesting_Engine")
 journal_engine = load_module("trade_journal")
 performance_engine = load_module("performance_engine")
 news_engine = load_module("market_news")
+
+# Streamlit can keep Python modules cached across reruns. Explicitly reload
+# these two engines so the dashboard uses the functions in the deployed
+# branch rather than an older in-memory module version.
+for _module_label, _module in (
+    ("automated_validation_engine", audit_engine),
+    ("market_news", news_engine),
+):
+    if _module is not None:
+        try:
+            _module = importlib.reload(_module)
+            if _module_label == "automated_validation_engine":
+                audit_engine = _module
+            else:
+                news_engine = _module
+        except Exception as _reload_error:
+            st.warning(
+                f"{_module_label} reload failed "
+                f"({_reload_error.__class__.__name__}); related checks "
+                "will remain unavailable rather than using stale results."
+            )
+            if _module_label == "automated_validation_engine":
+                audit_engine = None
+            else:
+                news_engine = None
+
 combined_engine = load_module("combined_intelligence_engine")
 chart_engine = load_module("chart_engine")
 
@@ -1921,22 +1947,40 @@ if audit_engine is None:
     )
 else:
     if st.button("Re-run Audit", use_container_width=True):
-        audit_report = audit_engine.run_dashboard_audit(
-            st.session_state.get("market_data", {}),
-            st.session_state.get("futures_data", {}),
-            selected_index=index_name
-        )
-        st.session_state["automated_audit_report"] = audit_report
+        try:
+            audit_report = audit_engine.run_dashboard_audit(
+                st.session_state.get("market_data", {}),
+                st.session_state.get("futures_data", {}),
+                selected_index=index_name
+            )
+            st.session_state["automated_audit_report"] = audit_report
+        except Exception as audit_error:
+            audit_report = None
+            st.session_state["automated_audit_report"] = None
+            st.error(
+                "Automated audit could not complete safely "
+                f"({audit_error.__class__.__name__}). "
+                "Paper-trading approval remains blocked. Check app logs."
+            )
     else:
         audit_report = st.session_state.get("automated_audit_report")
 
         if audit_report is None:
-            audit_report = audit_engine.run_dashboard_audit(
-                st.session_state.get("market_data", {}),
-                st.session_state.get("futures_data", {}),
-            selected_index=index_name
-            )
-            st.session_state["automated_audit_report"] = audit_report
+            try:
+                audit_report = audit_engine.run_dashboard_audit(
+                    st.session_state.get("market_data", {}),
+                    st.session_state.get("futures_data", {}),
+                    selected_index=index_name
+                )
+                st.session_state["automated_audit_report"] = audit_report
+            except Exception as audit_error:
+                audit_report = None
+                st.session_state["automated_audit_report"] = None
+                st.error(
+                    "Automated audit could not complete safely "
+                    f"({audit_error.__class__.__name__}). "
+                    "Paper-trading approval remains blocked. Check app logs."
+                )
 
     if audit_report:
         overall = audit_report.get("overall_status", "AMBER")
