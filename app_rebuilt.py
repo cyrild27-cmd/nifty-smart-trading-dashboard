@@ -1504,6 +1504,33 @@ if backtest_engine is not None:
                     reward_risk=2.0, atr_multiplier=2.0,
                     brokerage_per_order=20, slippage_points=0.5, allow_short=True
                 )
+                    profit_factor_value = backtest.get("profit_factor", 0)
+                try:
+                    profit_factor_value = float(profit_factor_value)
+                except (TypeError, ValueError):
+                    profit_factor_value = float("inf") if profit_factor_value == "Unlimited" else 0.0
+
+                checks = {
+                    "minimum_30_trades": backtest.get("total_trades", 0) >= 30,
+                    "profit_factor_at_least_1_2": profit_factor_value >= 1.2,
+                    "positive_net_profit": backtest.get("net_profit", 0) > 0,
+                    "drawdown_at_most_10_percent": backtest.get("max_drawdown", float("inf")) <= 10000,
+                }
+
+                passed = all(checks.values())
+                st.session_state["strategy_validation_report"] = {
+                    "status": "PASS" if passed else "FAIL",
+                    "market_index": index_name,
+                    "last_candle_time": str(df["time"].iloc[-1]),
+                    "checks": checks,
+                    "message": "Historical strategy validation passed." if passed else "Historical strategy validation failed.",
+                }
+
+                if passed:
+                    st.success("Strategy validation PASSED.")
+                else:
+                    failed = [name for name, result in checks.items() if not result]
+                    st.warning("Strategy validation FAILED. Paper trading remains blocked: " + ", ".join(failed))
                 b1, b2, b3, b4 = st.columns(4)
                 b1.metric("Net P&L", f"₹{backtest['net_profit']:,.2f}")
                 b2.metric("Return", f"{backtest['return_percent']:.2f}%")
