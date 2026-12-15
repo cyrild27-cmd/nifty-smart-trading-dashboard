@@ -138,10 +138,21 @@ def validate_futures_result(result, now=None, max_age_minutes=20):
     return {"status":"RED" if issues else ("AMBER" if warnings else "GREEN"),"score":score,"issues":issues,"warnings":warnings,"checks":checks}
 
 
-def run_dashboard_audit(index_data, futures_data, now=None):
+def run_dashboard_audit(index_data, futures_data, now=None, selected_index=None):
     reports = {}
     for name in ("NIFTY 50", "BANK NIFTY"):
-        reports[f"{name} index"] = validate_candles(index_data.get(name), "index", now=now)
+        index_df = index_data.get(name)
+        if index_df is None or (isinstance(index_df, pd.DataFrame) and index_df.empty):
+            if selected_index and name != selected_index:
+                reports[f"{name} index"] = {
+                    "status": "AMBER", "score": 0, "issues": [],
+                    "warnings": ["This index is not selected; its data has not been loaded."],
+                    "checks": [], "latest_time": None,
+                }
+            else:
+                reports[f"{name} index"] = validate_candles(index_df, "index", now=now)
+        else:
+            reports[f"{name} index"] = validate_candles(index_df, "index", now=now)
         if name in futures_data:
             reports[f"{name} futures"] = validate_futures_result(futures_data[name], now=now)
         else:
