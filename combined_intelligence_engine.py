@@ -275,10 +275,7 @@ def build_combined_intelligence(
         confidence = "NOT APPLICABLE"
     else:
         confidence = "LOW"
-    elif decision == "NO TRADE":
-        confidence = "NOT APPLICABLE"
-    else:
-        confidence = "LOW"
+    
 
     for group in (technical, futures, options):
         reasons.extend(group.get("reasons", []) or [])
