@@ -18,6 +18,29 @@ QUERIES = {
 }
 
 
+
+def assess_market_impact(headline):
+    """Conservative headline context; informational only, never a trade signal."""
+    text = str(headline or "").lower()
+    rules = [
+        (("crude oil", "oil prices", "brent"), ("surge", "rises", "jump", "spike", "higher", "climbs"), "NEGATIVE", "Higher crude can pressure India's import bill, inflation and transport costs.", "MEDIUM"),
+        (("crude oil", "oil prices", "brent"), ("falls", "drop", "slump", "decline", "lower", "eases"), "POSITIVE", "Lower crude can ease India's import and inflation pressures.", "MEDIUM"),
+        (("inflation", "cpi", "wpi"), ("falls", "eases", "cools", "slows", "lower"), "POSITIVE", "Cooling inflation may improve the outlook for rates and consumption, subject to context.", "LOW"),
+        (("inflation", "cpi", "wpi"), ("rises", "surges", "accelerates", "hotter", "higher"), "NEGATIVE", "Rising inflation may constrain rate cuts and pressure valuations.", "MEDIUM"),
+        (("rbi", "reserve bank"), ("rate cut", "cuts rate", "eases policy"), "POSITIVE", "A rate cut can support borrowing and rate-sensitive sectors, but the reason and guidance matter.", "LOW"),
+        (("rbi", "reserve bank"), ("rate hike", "hikes rate", "tightens policy"), "NEGATIVE", "Tighter policy can raise borrowing costs and weigh on rate-sensitive sectors.", "LOW"),
+        (("earnings", "profit", "results"), ("beats estimates", "profit rises", "record profit"), "POSITIVE", "Potentially supportive for the named company or sector; broad-index impact depends on weight and breadth.", "LOW"),
+        (("earnings", "profit", "results"), ("misses estimates", "profit falls", "loss widens"), "NEGATIVE", "Potentially negative for the named company or sector; broad-index impact depends on weight and breadth.", "LOW"),
+        (("war", "attack", "sanctions", "geopolitical"), ("escalates", "intensifies", "disruption", "clashes"), "NEGATIVE", "Geopolitical escalation can increase risk aversion and volatility.", "LOW"),
+    ]
+    for subjects, triggers, direction, rationale, confidence in rules:
+        if any(word in text for word in subjects) and any(word in text for word in triggers):
+            return {"impact": direction, "likely_effect": rationale, "confidence": confidence,
+                    "disclaimer": "Headline-based context only; confirm with price action and the original report."}
+    return {"impact": "UNCERTAIN", "likely_effect": "The headline alone does not provide enough reliable context to infer a broad-market effect.",
+            "confidence": "LOW", "disclaimer": "No BUY/SELL conclusion is generated from news."}
+
+
 def fetch_market_news(max_items=8, timeout=12):
     items, seen = [], set()
     headers = {"User-Agent": "Mozilla/5.0 (compatible; MarketNewsReader/1.0)"}
