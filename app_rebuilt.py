@@ -991,8 +991,10 @@ if df is not None and not df.empty:
                 else target < entry
             )
 
-            if (
+                        if (
                 risk_engine is not None
+                and active_lot_size is not None
+                and risk_limit > 0
                 and entry > 0
                 and stop > 0
                 and target > 0
@@ -1005,7 +1007,7 @@ if df is not None and not df.empty:
                         entry_price=entry,
                         stop_loss=stop,
                         max_risk=risk_limit,
-                        lot_size=1,
+                        lot_size=active_lot_size,
                         side=trade_side,
                         max_quantity=int(quantity)
                     )
@@ -1026,6 +1028,15 @@ if df is not None and not df.empty:
                         "risk_ok": False,
                         "message": f"Risk calculation failed: {risk_error}"
                     }
+
+            elif active_lot_size is None:
+                risk_result = {
+                    "risk_ok": False,
+                    "message": (
+                        "Risk approval blocked: verified option lot size "
+                        "is unavailable or option data is stale."
+                    )
+                }
 
             # 4. Run the independent data-quality check.
             quality_report = None
@@ -1245,13 +1256,13 @@ if entry > 0 and stop > 0:
                 f"Invalid target for a {trade_side} trade."
             )
 
-        if risk_engine is not None:
+                if risk_engine is not None and active_lot_size is not None and risk_limit > 0:
             try:
                 sizing = risk_engine.calculate_position_size(
                     entry_price=entry,
                     stop_loss=stop,
                     max_risk=risk_limit,
-                    lot_size=1,
+                    lot_size=active_lot_size,
                     side=trade_side,
                     max_quantity=int(quantity)
                 )
@@ -1268,6 +1279,11 @@ if entry > 0 and stop > 0:
                 st.caption(
                     f"Advanced risk calculation unavailable: {ex}"
                 )
+        else:
+            st.warning(
+                "Advanced risk sizing blocked: fresh option data, "
+                "verified contract lot size and positive risk budget are required."
+            )
 else:
     st.info(
         "Enter entry and stop premiums in the sidebar "
