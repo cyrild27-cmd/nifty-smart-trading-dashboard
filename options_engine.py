@@ -275,6 +275,8 @@ def analyse_option_chain(rows):
             ),
 
             "expiry": row.get("expiry"),
+            "CE_Instrument_Key": call.get("instrument_key"),
+            "PE_Instrument_Key": put.get("instrument_key"),
 
             "PCR": safe_number(row.get("pcr")),
 
