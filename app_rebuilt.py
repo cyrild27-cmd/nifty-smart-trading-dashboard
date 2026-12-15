@@ -1314,7 +1314,7 @@ if paper_engine is not None and journal_engine is not None:
                 paper_target = st.number_input("Paper Target", min_value=0.01, value=(110.0 if paper_side == "LONG" else 90.0), step=0.05)
             paper_notes = st.text_input("Trade notes (optional)")
             create_paper = st.form_submit_button("Create Simulated Trade")
-                if create_paper:
+            if create_paper:
             stored_option = st.session_state.get(
                 "option_data", {}
             ).get(index_name)
