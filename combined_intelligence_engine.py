@@ -264,13 +264,17 @@ def build_combined_intelligence(
             and not validation_block
         )
 
-        if decision in {"BUY SETUP", "BEARISH SETUP"}:
+    if decision in {"BUY SETUP", "BEARISH SETUP"}:
         confidence = (
             "MEDIUM"
             if validation_status == "GREEN"
             and quality_status in {"GOOD", "GREEN"}
             else "LOW"
         )
+    elif decision == "NO TRADE":
+        confidence = "NOT APPLICABLE"
+    else:
+        confidence = "LOW"
     elif decision == "NO TRADE":
         confidence = "NOT APPLICABLE"
     else:
