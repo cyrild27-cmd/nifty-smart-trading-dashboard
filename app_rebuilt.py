@@ -45,7 +45,26 @@ def load_module(module_name):
 market_data = load_module("market_data")
 technical_engine = load_module("technical_analysis")
 futures_engine = load_module("futures_engine")
+
 options_engine = load_module("options_engine")
+if options_engine is not None:
+    try:
+        options_engine = importlib.reload(options_engine)
+        if not callable(
+            getattr(options_engine, "fetch_option_lot_size", None)
+        ):
+            raise AttributeError(
+                "fetch_option_lot_size is missing from "
+                "the loaded options_engine.py."
+            )
+    except Exception as ex:
+        st.error(
+            "Options engine integrity check failed: "
+            f"{ex}. Option-chain and paper-trading "
+            "functions are disabled."
+        )
+        st.stop()
+
 signal_engine = load_module("signal_engine")
 risk_engine = load_module("risk_engine")
 regime_engine = load_module("Market_Regime")
