@@ -24,7 +24,7 @@ def assess_market_impact(headline):
     text = str(headline or "").lower()
     rules = [
         (("crude oil", "oil prices", "brent"), ("surge", "rises", "jump", "spike", "higher", "climbs"), "NEGATIVE", "Higher crude can pressure India's import bill, inflation and transport costs.", "MEDIUM"),
-        (("crude oil", "oil prices", "brent"), ("falls", "drop", "slump", "decline", "lower", "eases"), "POSITIVE", "Lower crude can ease India's import and inflation pressures.", "MEDIUM"),
+        (("crude oil", "oil prices", "brent"), ("fall", "falls", "drop", "slump", "decline", "lower", "eases"), "POSITIVE", "Lower crude can ease India's import and inflation pressures.", "MEDIUM"),
         (("inflation", "cpi", "wpi"), ("falls", "eases", "cools", "slows", "lower"), "POSITIVE", "Cooling inflation may improve the outlook for rates and consumption, subject to context.", "LOW"),
         (("inflation", "cpi", "wpi"), ("rises", "surges", "accelerates", "hotter", "higher"), "NEGATIVE", "Rising inflation may constrain rate cuts and pressure valuations.", "MEDIUM"),
         (("rbi", "reserve bank"), ("rate cut", "cuts rate", "eases policy"), "POSITIVE", "A rate cut can support borrowing and rate-sensitive sectors, but the reason and guidance matter.", "LOW"),
@@ -36,7 +36,7 @@ def assess_market_impact(headline):
     for subjects, triggers, direction, rationale, confidence in rules:
         if any(word in text for word in subjects) and any(word in text for word in triggers):
             return {"impact": direction, "likely_effect": rationale, "confidence": confidence,
-                    "disclaimer": "Headline-based context only; confirm with price action and the original report."}
+                    "disclaimer": "Informational headline context only, not a BUY/SELL signal; confirm with price action and the original report."}
     return {"impact": "UNCERTAIN", "likely_effect": "The headline alone does not provide enough reliable context to infer a broad-market effect.",
             "confidence": "LOW", "disclaimer": "No BUY/SELL conclusion is generated from news."}
 
