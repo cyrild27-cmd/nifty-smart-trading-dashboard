@@ -824,13 +824,22 @@ st.header("5. Market News & Global Events")
 st.caption("Publisher-attributed headlines from Google News RSS search. Headlines are not trading signals; verify the original source.")
 if "market_news_items" not in st.session_state:
     st.session_state["market_news_items"] = []
-if st.button("Refresh Market News", use_container_width=True):
-    if news_engine is None:
-        st.warning("News feed module is unavailable.")
-    else:
-        with st.spinner("Fetching recent market headlines..."):
+if "market_news_fetch_attempted" not in st.session_state:
+    st.session_state["market_news_fetch_attempted"] = False
+
+refresh_news_clicked = st.button("Refresh Market News", use_container_width=True)
+if news_engine is None:
+    st.warning("News feed module is unavailable.")
+elif refresh_news_clicked or not st.session_state["market_news_fetch_attempted"]:
+    with st.spinner("Fetching recent market headlines..."):
+        try:
             st.session_state["market_news_items"] = news_engine.fetch_market_news(max_items=24)
-        st.session_state["market_news_refreshed"] = pd.Timestamp.now(tz=IST).strftime("%d %b %Y, %I:%M:%S %p IST")
+            st.session_state["market_news_refreshed"] = pd.Timestamp.now(tz=IST).strftime("%d %b %Y, %I:%M:%S %p IST")
+        except Exception as news_error:
+            st.warning(f"Market news could not be refreshed: {news_error}")
+        finally:
+            st.session_state["market_news_fetch_attempted"] = True
+
 news_items = st.session_state.get("market_news_items", [])
 if news_items:
     if st.session_state.get("market_news_refreshed"):
@@ -849,7 +858,7 @@ if news_items:
         st.markdown(f"[Read original report]({item.get('link', '#')})")
         st.divider()
 else:
-    st.info("Select Refresh Market News to load recent headlines. News is not fetched automatically.")
+    st.info("No recent headlines are available. Use Refresh Market News to try again.")
 
 
 # =========================================================
