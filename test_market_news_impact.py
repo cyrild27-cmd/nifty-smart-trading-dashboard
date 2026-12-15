@@ -25,4 +25,4 @@ def test_unmatched_headline_stays_uncertain():
 
 def test_news_assessment_never_claims_trade_signal():
     result = assess_market_impact("RBI announces rate cut")
-    assert "No BUY/SELL" in result["disclaimer"]
+    assert "not a BUY/SELL signal" in result["disclaimer"]
