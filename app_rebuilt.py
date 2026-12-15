@@ -1156,6 +1156,71 @@ if df is not None and not df.empty:
                 "**Evidence score:**",
                 combined_result.get("score", 0)
             )
+            
+# Explain exactly where the combined evidence score comes from.
+score_parts = combined_result.get("score_components", {})
+
+st.markdown("#### Evidence score breakdown")
+
+score_col1, score_col2, score_col3 = st.columns(3)
+
+with score_col1:
+    st.metric(
+        "Technical score",
+        score_parts.get("technical", 0)
+    )
+
+with score_col2:
+    st.metric(
+        "Futures score",
+        score_parts.get("futures", 0)
+    )
+
+with score_col3:
+    st.metric(
+        "Options score",
+        score_parts.get("options", 0)
+    )
+
+market_confirmation = combined_result.get(
+    "market_confirmation", {}
+)
+
+st.markdown("#### Market confirmation")
+
+st.write(
+    "**Market regime:**",
+    market_confirmation.get("regime_direction", "Unavailable")
+)
+
+st.write(
+    "**Multi-timeframe direction:**",
+    market_confirmation.get(
+        "multi_timeframe_direction", "Unavailable"
+    )
+)
+
+st.write(
+    "**Confirmation status:**",
+    market_confirmation.get("status", "Unknown")
+)
+
+risk_status = combined_result.get(
+    "engines", {}
+).get("5_risk_intelligence", {})
+
+st.markdown("#### Independent risk approval")
+
+st.write(
+    "**Risk status:**",
+    risk_status.get("status", "UNKNOWN")
+)
+
+st.write(
+    "**Risk explanation:**",
+    risk_status.get("detail", "No risk explanation supplied.")
+)
+
             st.write(
                 "**Confidence:**",
                 combined_result.get("confidence", "LOW")
