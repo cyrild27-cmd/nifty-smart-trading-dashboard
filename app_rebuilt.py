@@ -1314,15 +1314,152 @@ if paper_engine is not None and journal_engine is not None:
                 paper_target = st.number_input("Paper Target", min_value=0.01, value=(110.0 if paper_side == "LONG" else 90.0), step=0.05)
             paper_notes = st.text_input("Trade notes (optional)")
             create_paper = st.form_submit_button("Create Simulated Trade")
-        if create_paper:
-            trade = paper_engine.create_paper_trade(
-                symbol=paper_symbol, instrument_type="INDEX / OPTION / FUTURE",
-                side=paper_side, entry_price=paper_entry, quantity=int(paper_qty),
-                stop_loss=paper_stop, target_price=paper_target, notes=paper_notes
+                if create_paper:
+            stored_option = st.session_state.get(
+                "option_data", {}
+            ).get(index_name)
+
+            combined_state = st.session_state.get(
+                "combined_intelligence_result", {}
             )
-            journal_engine.save_trade(trade)
-            st.success(f"Paper trade {trade['trade_id']} saved.")
-            st.rerun()
+
+            gate_errors = []
+
+            if not isinstance(stored_option, dict):
+                gate_errors.append("Fresh option-chain evidence is missing.")
+
+            if not isinstance(combined_state, dict):
+                gate_errors.append("Combined intelligence result is missing.")
+            else:
+                if combined_state.get("paper_trade_eligible") is not True:
+                    gate_errors.append(
+                        "Combined intelligence has not approved paper trading."
+                    )
+
+                if combined_state.get("risk_ok") is not True:
+                    gate_errors.append("Combined risk approval has failed.")
+
+                expected_direction = (
+                    "BULLISH" if paper_side == "LONG" else "BEARISH"
+                )
+
+                if combined_state.get("direction") != expected_direction:
+                    gate_errors.append(
+                        "Paper trade direction does not match the combined signal."
+                    )
+
+            lot_size = None
+
+            if isinstance(stored_option, dict):
+                try:
+                    option_time = pd.Timestamp(
+                        stored_option.get("fetched_at")
+                    )
+
+                    if option_time.tzinfo is None:
+                        option_time = option_time.tz_localize(IST)
+                    else:
+                        option_time = option_time.tz_convert(IST)
+
+                    age_minutes = (
+                        pd.Timestamp.now(tz=IST) - option_time
+                    ).total_seconds() / 60
+
+                    if not 0 <= age_minutes <= 20:
+                        gate_errors.append(
+                            "Option-chain evidence is stale."
+                        )
+
+                    if stored_option.get("expiry") != st.session_state.get(
+                        f"expiry_{index_name}"
+                    ):
+                        gate_errors.append(
+                            "Option expiry does not match the selected expiry."
+                        )
+
+                    candidate_lot = stored_option.get("lot_size")
+
+                    if (
+                        isinstance(candidate_lot, int)
+                        and not isinstance(candidate_lot, bool)
+                        and candidate_lot > 0
+                    ):
+                        lot_size = candidate_lot
+                    else:
+                        gate_errors.append(
+                            "Verified option lot size is unavailable."
+                        )
+
+                except Exception:
+                    gate_errors.append(
+                        "Option-chain freshness could not be verified."
+                    )
+
+            if lot_size is not None:
+                if int(paper_qty) % lot_size != 0:
+                    gate_errors.append(
+                        f"Quantity must be a multiple of {lot_size}."
+                    )
+
+            valid_levels = (
+                paper_stop < paper_entry < paper_target
+                if paper_side == "LONG"
+                else paper_target < paper_entry < paper_stop
+            )
+
+            if not valid_levels:
+                gate_errors.append(
+                    "Entry, stop-loss and target are invalid for this direction."
+                )
+
+            paper_risk = None
+
+            if not gate_errors:
+                try:
+                    paper_risk = risk_engine.calculate_position_size(
+                        entry_price=paper_entry,
+                        stop_loss=paper_stop,
+                        max_risk=risk_limit,
+                        lot_size=lot_size,
+                        side=paper_side,
+                        max_quantity=int(paper_qty)
+                    )
+
+                    if (
+                        paper_risk.get("risk_ok") is not True
+                        or paper_risk.get("quantity") != int(paper_qty)
+                    ):
+                        gate_errors.append(
+                            "Requested paper quantity exceeds approved risk sizing."
+                        )
+
+                except Exception as ex:
+                    gate_errors.append(
+                        f"Paper risk calculation failed: {ex}"
+                    )
+
+            if gate_errors:
+                st.error("PAPER TRADE BLOCKED — safety checks did not pass.")
+                for error in gate_errors:
+                    st.write("- " + error)
+
+            else:
+                trade = paper_engine.create_paper_trade(
+                    symbol=paper_symbol,
+                    instrument_type="OPTION",
+                    side=paper_side,
+                    entry_price=paper_entry,
+                    quantity=int(paper_qty),
+                    stop_loss=paper_stop,
+                    target_price=paper_target,
+                    notes=paper_notes
+                )
+
+                journal_engine.save_trade(trade)
+                st.success(
+                    f"Simulated paper trade {trade['trade_id']} saved."
+                )
+                st.rerun()
         saved_trades = journal_engine.get_all_trades()
         if saved_trades:
             st.dataframe(pd.DataFrame(saved_trades), use_container_width=True, hide_index=True)
