@@ -1353,6 +1353,30 @@ if paper_engine is not None and journal_engine is not None:
                                 contract_key
                             ).strip()
 
+        paper_lot_size = None
+
+        if isinstance(stored_option_for_form, dict):
+            candidate_lot = stored_option_for_form.get("lot_size")
+
+            if (
+                isinstance(candidate_lot, int)
+                and not isinstance(candidate_lot, bool)
+                and candidate_lot > 0
+            ):
+                paper_lot_size = candidate_lot
+
+        if paper_lot_size is not None:
+            st.info(
+                f"Verified option lot size: {paper_lot_size} "
+                f"units. Paper quantity must be a multiple "
+                f"of {paper_lot_size}."
+            )
+        else:
+            st.warning(
+                "Verified option lot size unavailable. "
+                "Paper trading will remain blocked."
+            )
+
         paper_side = st.selectbox(
             "Paper Trade Side",
             ["LONG", "SHORT"],
@@ -1391,13 +1415,27 @@ if paper_engine is not None and journal_engine is not None:
                     step=0.05
                 )
 
+            
             with p2:
+                paper_qty_step = (
+                    paper_lot_size
+                    if paper_lot_size is not None
+                    else 1
+                )
+
+                paper_qty_default = paper_qty_step
+
                 paper_qty = st.number_input(
                     "Paper Quantity",
                     min_value=1,
-                    value=1,
-                    step=1
+                    value=paper_qty_default,
+                    step=paper_qty_step,
+                    help=(
+                        "Enter quantity in multiples of the "
+                        "verified option lot size."
+                    )
                 )
+
 
             with p3:
                 paper_stop = st.number_input(
