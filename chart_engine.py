@@ -148,6 +148,67 @@ def build_candlestick_figure(df, title, max_candles=80):
                 )
             )
 
+    # Technical triggers are separate from seven-engine trade approval.
+    # Exclude the final candle because it may still be forming.
+    if {"ema9", "ema20", "supertrend_direction"}.issubset(chart_df.columns):
+        ema9 = pd.to_numeric(chart_df["ema9"], errors="coerce")
+        ema20 = pd.to_numeric(chart_df["ema20"], errors="coerce")
+        trend = pd.to_numeric(chart_df["supertrend_direction"], errors="coerce")
+
+        buy_x, buy_y, buy_text = [], [], []
+        sell_x, sell_y, sell_text = [], [], []
+
+        for i in range(1, max(1, len(chart_df) - 1)):
+            values = [
+                ema9.iloc[i - 1], ema20.iloc[i - 1],
+                ema9.iloc[i], ema20.iloc[i], trend.iloc[i]
+            ]
+            if not all(pd.notna(v) and np.isfinite(v) for v in values):
+                continue
+
+            crossed_up = (
+                ema9.iloc[i - 1] <= ema20.iloc[i - 1]
+                and ema9.iloc[i] > ema20.iloc[i]
+            )
+            crossed_down = (
+                ema9.iloc[i - 1] >= ema20.iloc[i - 1]
+                and ema9.iloc[i] < ema20.iloc[i]
+            )
+
+            if crossed_up and trend.iloc[i] == 1:
+                buy_x.append(x_values[i])
+                buy_y.append(chart_df["low"].iloc[i])
+                buy_text.append(
+                    f"Technical BUY trigger | {time_labels[i]} | "
+                    f"Close {chart_df['close'].iloc[i]:.2f}"
+                )
+
+            elif crossed_down and trend.iloc[i] == -1:
+                sell_x.append(x_values[i])
+                sell_y.append(chart_df["high"].iloc[i])
+                sell_text.append(
+                    f"Technical SELL trigger | {time_labels[i]} | "
+                    f"Close {chart_df['close'].iloc[i]:.2f}"
+                )
+
+        if buy_x:
+            fig.add_trace(go.Scatter(
+                x=buy_x, y=buy_y, mode="markers",
+                name="Technical BUY trigger",
+                text=buy_text,
+                hovertemplate="%{text}<extra></extra>",
+                marker={"symbol": "triangle-up", "size": 13, "color": "#008F5A"},
+            ))
+
+        if sell_x:
+            fig.add_trace(go.Scatter(
+                x=sell_x, y=sell_y, mode="markers",
+                name="Technical SELL trigger",
+                text=sell_text,
+                hovertemplate="%{text}<extra></extra>",
+                marker={"symbol": "triangle-down", "size": 13, "color": "#C62828"},
+            ))
+
     fig.update_layout(
         title={"text": title, "x": 0.02, "xanchor": "left"},
         height=560,
