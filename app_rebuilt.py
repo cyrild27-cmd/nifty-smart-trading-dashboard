@@ -1118,7 +1118,7 @@ if df is not None and not df.empty:
                 risk_result=risk_result,
                 data_quality_report=quality_report,
                 validation_report=validation_report,
-                strategy_validation=st.session_state.get("strategy_validation_report"),
+                                strategy_validation=st.session_state.get("strategy_validation_report") if isinstance(st.session_state.get("strategy_validation_report"), dict) and st.session_state["strategy_validation_report"].get("market_index") == index_name and st.session_state["strategy_validation_report"].get("last_candle_time") == str(df["time"].iloc[-1]) else None,
                 max_data_age_minutes=20
             )
 
