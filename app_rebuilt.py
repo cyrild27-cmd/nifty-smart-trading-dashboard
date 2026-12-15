@@ -1297,23 +1297,116 @@ else:
 
 st.header("10. Paper Trading")
 
+
 if paper_engine is not None and journal_engine is not None:
     try:
         journal_engine.initialize_database()
-        paper_side = st.selectbox("Paper Trade Side", ["LONG", "SHORT"], key="paper_trade_side")
+
+        stored_option_for_form = st.session_state.get(
+            "option_data", {}
+        ).get(index_name)
+
+        contract_options = {}
+
+        if isinstance(stored_option_for_form, dict):
+            option_chain = stored_option_for_form.get("option_chain")
+
+            if isinstance(option_chain, pd.DataFrame):
+                for _, option_row in option_chain.iterrows():
+                    strike = option_row.get("strike")
+                    expiry = option_row.get("expiry")
+
+                    for option_type, key_column in [
+                        ("CE", "CE_Instrument_Key"),
+                        ("PE", "PE_Instrument_Key"),
+                    ]:
+                        contract_key = option_row.get(key_column)
+
+                        if (
+                            pd.notna(contract_key)
+                            and str(contract_key).strip()
+                        ):
+                            label = (
+                                f"{strike} {option_type} | "
+                                f"{expiry}"
+                            )
+                            contract_options[label] = str(
+                                contract_key
+                            ).strip()
+
+        paper_side = st.selectbox(
+            "Paper Trade Side",
+            ["LONG", "SHORT"],
+            key="paper_trade_side"
+        )
+
         with st.form("paper_trade_form"):
-            st.caption("Simulation only — this form never sends an order to Upstox.")
+            st.caption(
+                "Simulation only — this form never sends "
+                "an order to Upstox."
+            )
+
+            if contract_options:
+                contract_labels = list(contract_options.keys())
+                paper_contract_label = st.selectbox(
+                    "Verified Option Contract",
+                    contract_labels
+                )
+                paper_symbol = contract_options[
+                    paper_contract_label
+                ]
+            else:
+                st.warning(
+                    "Fetch a fresh option chain with verified "
+                    "contract keys before paper trading."
+                )
+                paper_symbol = ""
+
             p1, p2, p3 = st.columns(3)
+
             with p1:
-                paper_symbol = st.text_input("Symbol / Contract", value=index_name)
+                paper_entry = st.number_input(
+                    "Paper Entry Price",
+                    min_value=0.01,
+                    value=100.0,
+                    step=0.05
+                )
+
             with p2:
-                paper_entry = st.number_input("Paper Entry Price", min_value=0.01, value=100.0, step=0.05)
-                paper_qty = st.number_input("Paper Quantity", min_value=1, value=1, step=1)
+                paper_qty = st.number_input(
+                    "Paper Quantity",
+                    min_value=1,
+                    value=1,
+                    step=1
+                )
+
             with p3:
-                paper_stop = st.number_input("Paper Stop Loss", min_value=0.01, value=(95.0 if paper_side == "LONG" else 105.0), step=0.05)
-                paper_target = st.number_input("Paper Target", min_value=0.01, value=(110.0 if paper_side == "LONG" else 90.0), step=0.05)
-                paper_notes = st.text_input("Trade notes (optional)")
-                create_paper = st.form_submit_button("Create Simulated Trade")
+                paper_stop = st.number_input(
+                    "Paper Stop Loss",
+                    min_value=0.01,
+                    value=(
+                        95.0 if paper_side == "LONG" else 105.0
+                    ),
+                    step=0.05
+                )
+
+                paper_target = st.number_input(
+                    "Paper Target",
+                    min_value=0.01,
+                    value=(
+                        110.0 if paper_side == "LONG" else 90.0
+                    ),
+                    step=0.05
+                )
+
+                paper_notes = st.text_input(
+                    "Trade notes (optional)"
+                )
+
+            create_paper = st.form_submit_button(
+                "Create Simulated Trade"
+            )
+
 
         if create_paper:
             stored_option = st.session_state.get(
@@ -1328,6 +1421,34 @@ if paper_engine is not None and journal_engine is not None:
 
             if not isinstance(stored_option, dict):
                 gate_errors.append("Fresh option-chain evidence is missing.")
+                
+            if isinstance(stored_option, dict):
+                verified_chain = stored_option.get("option_chain")
+
+                if not isinstance(verified_chain, pd.DataFrame):
+                    gate_errors.append(
+                        "Verified option-chain records are unavailable."
+                    )
+                else:
+                    verified_keys = set()
+
+                    for key_column in [
+                        "CE_Instrument_Key",
+                        "PE_Instrument_Key",
+                    ]:
+                        if key_column in verified_chain.columns:
+                            verified_keys.update(
+                                verified_chain[key_column]
+                                .dropna()
+                                .astype(str)
+                                .str.strip()
+                            )
+
+                    if not paper_symbol or paper_symbol not in verified_keys:
+                        gate_errors.append(
+                            "Selected contract is not present in the verified option chain."
+                        )
+
 
             if not isinstance(combined_state, dict):
                 gate_errors.append("Combined intelligence result is missing.")
