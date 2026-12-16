@@ -104,6 +104,7 @@ for _module_label, _module in (
                 news_engine = None
 
 combined_engine = load_module("combined_intelligence_engine")
+trade_setup_engine = load_module("trade_setup_engine")
 chart_engine = load_module("chart_engine")
 
 # Essential modules must be available before the dashboard can present
@@ -199,42 +200,27 @@ st.sidebar.divider()
 st.sidebar.subheader("Risk Controls")
 
 risk_limit = st.sidebar.number_input(
-    "Enter Maximum Risk per Trade (₹)",
-    min_value=0,
-    value=0,
+    "Maximum Risk per Paper Trade (₹)",
+    min_value=100,
+    value=7500,
     step=100,
-    help="Enter your own per-trade risk limit. A zero value blocks risk approval until you enter a positive amount."
+    help="Previously configured risk ceiling; editable. This is a limit, not a recommended amount or a guarantee of safety."
 )
 
-entry = st.sidebar.number_input(
-    "Entry Premium (₹)",
-    min_value=0.0,
-    value=0.0,
-    step=0.05
-)
-
-stop = st.sidebar.number_input(
-    "Stop Loss Premium (₹)",
-    min_value=0.0,
-    value=0.0,
-    step=0.05
-)
-trade_side = st.sidebar.selectbox(
-    "Trade Direction",
-    ["LONG", "SHORT"]
-)
-target = st.sidebar.number_input(
-    "Target Premium (₹)",
-    min_value=0.0,
-    value=0.0,
-    step=0.05
-)
-
-quantity = st.sidebar.number_input(
-    "Total Quantity",
+max_paper_quantity = st.sidebar.number_input(
+    "Maximum Paper Quantity",
     min_value=1,
-    value=65
+    value=1000,
+    step=1,
+    help="The engine calculates the actual quantity in complete verified option lots within the risk ceiling."
 )
+
+# These values are populated only from a fresh, verified option-chain quote.
+entry = 0.0
+stop = 0.0
+target = 0.0
+trade_side = "LONG"
+quantity = 0
 
 st.sidebar.divider()
 
@@ -871,6 +857,22 @@ news_items = st.session_state.get("market_news_items", [])
 if news_items:
     if st.session_state.get("market_news_refreshed"):
         st.caption(f"Last refreshed: {st.session_state['market_news_refreshed']}")
+    news_impacts = [
+        news_engine.assess_market_impact(item.get("headline", ""))
+        for item in news_items
+    ] if news_engine is not None else []
+    positive = sum(1 for item in news_impacts if item.get("impact") == "POSITIVE" and item.get("confidence") in {"MEDIUM", "HIGH"})
+    negative = sum(1 for item in news_impacts if item.get("impact") == "NEGATIVE" and item.get("confidence") in {"MEDIUM", "HIGH"})
+    uncertain = len(news_impacts) - positive - negative
+    if positive and negative:
+        news_conclusion = "MIXED — positive and negative context are both present."
+    elif positive:
+        news_conclusion = "LEANING POSITIVE — headline heuristics only; confirm against price action."
+    elif negative:
+        news_conclusion = "LEANING NEGATIVE — headline heuristics only; confirm against price action."
+    else:
+        news_conclusion = "NO CLEAR NEWS DIRECTION — available headlines are uncertain or low-confidence."
+    st.info(f"News summary: {news_conclusion} ({positive} positive, {negative} negative, {uncertain} uncertain/low-confidence). News does not generate a trade signal.")
     for item in news_items:
         headline = item.get("headline", "Headline unavailable")
         st.markdown(f"**{headline}**")
@@ -1045,67 +1047,58 @@ if df is not None and not df.empty:
                     "Options evidence excluded: it belongs to a different index."
                 )
 
-            # 3. Calculate explicit, cost-aware risk approval.
-            risk_result = {
-                "risk_ok": False,
-                "message": "Risk approval not calculated."
-            }
+            # 3. Derive a provisional direction, then build a quote-backed
+            # option setup. The provisional pass cannot approve a trade.
+            provisional = combined_engine.build_combined_intelligence(
+                market_index=index_name,
+                technical_df=df,
+                futures_result=futures_result,
+                options_result=option_result,
+                options_index=index_name if option_result else None,
+                regime_result=regime_result,
+                mtf_result=mtf_result,
+                news_items=st.session_state.get("market_news_items", []),
+                risk_result={"risk_ok": False, "message": "Provisional direction only."},
+                data_quality_report=None,
+                validation_report=None,
+                strategy_validation=None,
+                max_data_age_minutes=20
+            )
 
-            valid_stop = (
-                stop < entry if trade_side == "LONG"
-                else stop > entry
-            )
-            valid_target = (
-                target > entry if trade_side == "LONG"
-                else target < entry
-            )
+            active_setup = {"available": False, "message": "Fresh option data and a clear market direction are required."}
+            entry = stop = target = 0.0
+            trade_side = "LONG"
+            quantity = 0
 
             if (
-                risk_engine is not None
+                option_result is not None
                 and active_lot_size is not None
-                and risk_limit > 0
-                and entry > 0
-                and stop > 0
-                and target > 0
-                and quantity > 0
-                and valid_stop
-                and valid_target
+                and trade_setup_engine is not None
             ):
-                try:
-                    risk_check = risk_engine.calculate_position_size(
-                        entry_price=entry,
-                        stop_loss=stop,
-                        max_risk=risk_limit,
-                        lot_size=active_lot_size,
-                        side=trade_side,
-                        max_quantity=int(quantity)
-                    )
+                active_setup = trade_setup_engine.build_option_setup(
+                    option_result.get("option_chain"),
+                    provisional.get("direction"),
+                    active_lot_size,
+                    risk_limit,
+                    brokerage_per_order=20,
+                    slippage_per_unit=0,
+                    stop_fraction=0.25,
+                    reward_multiple=3.5
+                )
 
-                    risk_result = dict(risk_check)
-                    risk_result["risk_ok"] = (
-                        risk_check.get("risk_ok") is True
-                        and risk_check.get("quantity") == int(quantity)
-                    )
+            if active_setup.get("available") is True:
+                entry = float(active_setup["entry"])
+                stop = float(active_setup["stop_loss"])
+                target = float(active_setup["target"])
+                quantity = int(active_setup["quantity"])
 
-                    if not risk_result["risk_ok"]:
-                        risk_result["message"] = (
-                            "Requested quantity does not pass the full risk budget."
-                        )
-
-                except Exception as risk_error:
-                    risk_result = {
-                        "risk_ok": False,
-                        "message": f"Risk calculation failed: {risk_error}"
-                    }
-
-            elif active_lot_size is None:
-                risk_result = {
-                    "risk_ok": False,
-                    "message": (
-                        "Risk approval blocked: verified option lot size "
-                        "is unavailable or option data is stale."
-                    )
-                }
+            risk_result = {
+                "risk_ok": bool(active_setup.get("available") is True),
+                "message": active_setup.get("message", "No verified option setup is available."),
+                "quantity": quantity,
+                "estimated_loss": active_setup.get("risk", {}).get("estimated_loss"),
+                "risk_limit": risk_limit,
+            }
 
             # 4. Run the independent data-quality check.
             quality_report = None
@@ -1196,13 +1189,30 @@ if df is not None and not df.empty:
 
             # Display the central decision and its safety gates.
             st.subheader(
-                "Decision: " + str(combined_result.get("decision", "WAIT"))
+                "Final paper decision: " + str(combined_result.get("decision", "WAIT"))
             )
 
             st.write(
-                "**Direction:**",
+                "**Market direction:**",
                 combined_result.get("direction", "UNKNOWN")
             )
+
+            if active_setup.get("available") is True:
+                st.success(
+                    f"Proposed option: {active_setup['strike']:,.0f} "
+                    f"{active_setup['option_type']} | "
+                    f"Entry ₹{active_setup['entry']:.2f} (ask) | "
+                    f"Stop ₹{active_setup['stop_loss']:.2f} | "
+                    f"Target ₹{active_setup['target']:.2f} | "
+                    f"Quantity {active_setup['quantity']}"
+                )
+                st.caption(
+                    active_setup.get("message", "")
+                    + f" Spread: {active_setup['spread_percent']:.2f}%. "
+                    + f"Cost-adjusted reward/risk: {active_setup['reward_risk']['reward_risk']}:1."
+                )
+            else:
+                st.warning("No paper-trade levels proposed: " + str(active_setup.get("message", "Setup unavailable.")))
             st.write(
                 "**Evidence score:**",
                 combined_result.get("score", 0)
@@ -1329,7 +1339,7 @@ else:
 st.header("9. Risk Management")
 
 
-if entry > 0 and stop > 0:
+if entry > 0 and stop > 0 and active_lot_size is not None:
 
     valid_stop = (
         stop < entry if trade_side == "LONG"
@@ -1420,10 +1430,7 @@ if entry > 0 and stop > 0:
                 "verified contract lot size and positive risk budget are required."
             )
 else:
-    st.info(
-        "Enter entry and stop premiums in the sidebar "
-        "to calculate estimated risk."
-    )
+    st.info("Risk levels are generated only after a fresh option chain and a clear combined market direction are available.")
 
 
 # =========================================================
@@ -1493,11 +1500,11 @@ if paper_engine is not None and journal_engine is not None:
                 "Paper trading will remain blocked."
             )
 
-        paper_side = st.selectbox(
-            "Paper Trade Side",
-            ["LONG", "SHORT"],
-            key="paper_trade_side"
-        )
+        # Buying a CE or PE is a LONG option position. Market bias is
+        # represented by contract type, not by shorting the option premium.
+        paper_side = "LONG"
+        if isinstance(stored_option_for_form, dict):
+            st.caption("Option position side: LONG (CE for bullish bias / PE for bearish bias).")
 
         with st.form("paper_trade_form"):
             st.caption(
@@ -1525,10 +1532,11 @@ if paper_engine is not None and journal_engine is not None:
 
             with p1:
                 paper_entry = st.number_input(
-                    "Paper Entry Price",
+                    "Paper Entry Price (proposed ask)",
                     min_value=0.01,
-                    value=100.0,
-                    step=0.05
+                    value=float(active_setup.get("entry", 0.01)),
+                    step=0.05,
+                    disabled=active_setup.get("available") is not True
                 )
 
             
@@ -1539,7 +1547,11 @@ if paper_engine is not None and journal_engine is not None:
                     else 1
                 )
 
-                paper_qty_default = paper_qty_step
+                paper_qty_default = (
+                int(active_setup.get("quantity", paper_qty_step))
+                if active_setup.get("available") is True
+                else paper_qty_step
+            )
 
                 paper_qty = st.number_input(
                     "Paper Quantity",
@@ -1555,21 +1567,19 @@ if paper_engine is not None and journal_engine is not None:
 
             with p3:
                 paper_stop = st.number_input(
-                    "Paper Stop Loss",
+                    "Paper Stop Loss (proposed)",
                     min_value=0.01,
-                    value=(
-                        95.0 if paper_side == "LONG" else 105.0
-                    ),
-                    step=0.05
+                    value=float(active_setup.get("stop_loss", 0.01)),
+                    step=0.05,
+                    disabled=active_setup.get("available") is not True
                 )
 
                 paper_target = st.number_input(
-                    "Paper Target",
+                    "Paper Target (proposed)",
                     min_value=0.01,
-                    value=(
-                        110.0 if paper_side == "LONG" else 90.0
-                    ),
-                    step=0.05
+                    value=float(active_setup.get("target", 0.01)),
+                    step=0.05,
+                    disabled=active_setup.get("available") is not True
                 )
 
                 paper_notes = st.text_input(
@@ -1628,20 +1638,22 @@ if paper_engine is not None and journal_engine is not None:
             else:
                 if combined_state.get("paper_trade_eligible") is not True:
                     gate_errors.append(
-                        "Combined intelligence has not approved paper trading."
+                        "Combined intelligence has not approved paper trading; run and pass the historical strategy validation first."
                     )
 
                 if combined_state.get("risk_ok") is not True:
                     gate_errors.append("Combined risk approval has failed.")
 
-                expected_direction = (
-                    "BULLISH" if paper_side == "LONG" else "BEARISH"
-                )
+                if active_setup.get("available") is not True:
+                    gate_errors.append("A current verified option setup is unavailable.")
+                elif paper_symbol != active_setup.get("instrument_key"):
+                    gate_errors.append("Selected contract differs from the engine's verified proposed contract.")
 
-                if combined_state.get("direction") != expected_direction:
-                    gate_errors.append(
-                        "Paper trade direction does not match the combined signal."
-                    )
+                if combined_state.get("direction") != active_setup.get("market_direction"):
+                    gate_errors.append("Market direction changed; refresh the setup before paper entry.")
+
+                if paper_side != "LONG":
+                    gate_errors.append("Option buying is modelled as a LONG option position; bearish direction selects a PE, not a SHORT option position.")
 
             lot_size = None
 
@@ -1711,6 +1723,8 @@ if paper_engine is not None and journal_engine is not None:
 
             if not gate_errors:
                 try:
+                    if active_setup.get("available") is not True:
+                        gate_errors.append("No current quote-backed option setup is available.")
                     paper_risk = risk_engine.calculate_position_size(
                         entry_price=paper_entry,
                         stop_loss=paper_stop,
