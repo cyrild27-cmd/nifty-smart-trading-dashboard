@@ -68,12 +68,15 @@ def analyse_intraday(df, volume_lookback=20, breakout_lookback=10):
     for i in range(len(work) - 4, 0, -1):
         signal = work.at[i, "early_signal"]
         if signal == "WATCH BUY PE":
-            rebound = work.iloc[i + 1:min(i + 4, len(work))]
+            # Exclude the final row: Upstox may still be building that candle.
+            # A forming candle must not invalidate a breakout before it closes.
+            rebound = work.iloc[i + 1:min(i + 4, len(work) - 1)]
             if not rebound.empty and (rebound["close"] >= work.at[i, "prior_low"]).any():
                 work.at[i, "fake_breakout"] = True
                 work.at[i, "early_signal"] = "FAILED BREAKDOWN"
         elif signal == "WATCH BUY CE":
-            rebound = work.iloc[i + 1:min(i + 4, len(work))]
+            # Exclude the final row: Upstox may still be building that candle.
+            rebound = work.iloc[i + 1:min(i + 4, len(work) - 1)]
             if not rebound.empty and (rebound["close"] <= work.at[i, "prior_high"]).any():
                 work.at[i, "fake_breakout"] = True
                 work.at[i, "early_signal"] = "FAILED BREAKOUT"
