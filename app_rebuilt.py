@@ -1332,6 +1332,19 @@ if df is not None and not df.empty:
                     if watch_regime in {"BULLISH", "BEARISH"} and watch_regime == watch_mtf
                     else None
                 )
+                watch_basis = "REGIME + MULTI-TIMEFRAME CONFIRMATION"
+                # Link the one-minute early-warning engine to the option planner.
+                # This remains observation-only and cannot override final gates.
+                intraday_watch_result = {"status": "UNAVAILABLE", "direction": "NEUTRAL", "signal": "WAIT"}
+                intraday_watch_df = st.session_state.get("intraday_data", {}).get(index_name)
+                if intraday_signal_engine is not None and isinstance(intraday_watch_df, pd.DataFrame) and not intraday_watch_df.empty:
+                    try:
+                        intraday_watch_result = intraday_signal_engine.analyse_intraday(intraday_watch_df)
+                    except Exception as intraday_watch_error:
+                        st.caption(f"One-minute option watch unavailable: {intraday_watch_error}")
+                if watch_direction is None and intraday_watch_result.get("direction") in {"BULLISH", "BEARISH"}:
+                    watch_direction = intraday_watch_result["direction"]
+                    watch_basis = "ONE-MINUTE EARLY WARNING — OBSERVATION ONLY"
                 watch_chain = option_result.get("option_chain") if isinstance(option_result, dict) else None
 
                 if watch_direction and isinstance(watch_chain, pd.DataFrame) and not watch_chain.empty:
@@ -1366,10 +1379,10 @@ if df is not None and not df.empty:
                             watch_target = round(watch_entry + (watch_entry - watch_stop) * 3.5, 2)
                             st.markdown("#### Option-chain watch candidate — NOT an approved trade")
                             st.info(
-                                f"{watch_direction} bias from matching regime and multi-timeframe readings. "
+                                f"{watch_direction} bias from {watch_basis}. "
                                 f"Observe BUY {watch_type} at strike {float(watch_row['strike']):,.0f} "
                                 f"({str(watch_row.get('expiry', 'expiry unavailable'))}). "
-                                "The combined evidence score has not passed the trade threshold."
+                                "The combined evidence score has not passed the trade threshold. This watch item is not an approved entry."
                             )
                             watch_cols = st.columns(3)
                             watch_cols[0].metric("Option LTP", f"₹{float(watch_row[watch_ltp_col]):,.2f}")
