@@ -196,6 +196,7 @@ def build_candlestick_figure(df, title, max_candles=80):
 
         buy_x, buy_y, buy_text = [], [], []
         sell_x, sell_y, sell_text = [], [], []
+        technical_events = []
 
         for i in range(1, max(1, len(chart_df) - 1)):
             values = [
@@ -221,6 +222,11 @@ def build_candlestick_figure(df, title, max_candles=80):
                     f"Technical BUY trigger | {time_labels[i]} | "
                     f"Close {chart_df['close'].iloc[i]:.2f}"
                 )
+                technical_events.append({
+                    "x": x_values[i], "y": chart_df["low"].iloc[i],
+                    "label": "BUY", "side": "bottom",
+                    "hover": buy_text[-1],
+                })
 
             elif crossed_down and trend.iloc[i] == -1:
                 sell_x.append(x_values[i])
@@ -229,6 +235,11 @@ def build_candlestick_figure(df, title, max_candles=80):
                     f"Technical SELL trigger | {time_labels[i]} | "
                     f"Close {chart_df['close'].iloc[i]:.2f}"
                 )
+                technical_events.append({
+                    "x": x_values[i], "y": chart_df["high"].iloc[i],
+                    "label": "SELL", "side": "top",
+                    "hover": sell_text[-1],
+                })
 
         if buy_x:
             fig.add_trace(go.Scatter(
@@ -247,6 +258,8 @@ def build_candlestick_figure(df, title, max_candles=80):
                 hovertemplate="%{text}<extra></extra>",
                 marker={"symbol": "triangle-down", "size": 13, "color": "#C62828"},
             ))
+        if technical_events:
+            add_candle_signal_labels(fig, technical_events, max_labels=12)
 
     fig.update_layout(
         title={"text": title, "x": 0.02, "xanchor": "left"},
