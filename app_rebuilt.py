@@ -547,24 +547,39 @@ if df is not None and not df.empty:
                     intraday_result = intraday_signal_engine.analyse_intraday(chart_df)
                     signal_frame = intraday_result.get("frame", pd.DataFrame())
                     if not signal_frame.empty and "early_signal" in signal_frame:
+                        # The chart renderer displays the same final candle window.
+                        # Keep each label anchored to its exact candle, but stagger the
+                        # annotation boxes in screen pixels to prevent text collisions.
                         chart_start = max(0, len(signal_frame) - int(candle_count))
-                        visible_signals = signal_frame.iloc[chart_start:].copy()
-                        marked = visible_signals[
-                            visible_signals["early_signal"].astype(str).str.startswith(
-                                ("WATCH BUY", "FAILED")
-                            )
-                        ].tail(20)
-                        if not marked.empty:
-                            fig.add_trace(go.Scatter(
-                                x=[int(i - chart_start) for i in marked.index],
-                                y=marked["low"],
-                                mode="markers+text",
-                                text=marked["early_signal"],
-                                textposition="bottom center",
-                                name="Early warning / failed breakout",
-                                marker={"size": 10, "symbol": "triangle-down"},
-                                hovertemplate="%{text}<br>Index: %{y:.2f}<extra></extra>",
-                            ))
+                        visible_signals = signal_frame.iloc[chart_start:].copy().reset_index(drop=True)
+                        signal_values = visible_signals["early_signal"].astype(str)
+                        event_rows = []
+                        previous_signal = "WAIT"
+                        for signal_pos, signal_name in enumerate(signal_values):
+                            is_event = signal_name.startswith(("WATCH BUY", "FAILED"))
+                            if is_event and signal_name != previous_signal:
+                                candle = visible_signals.iloc[signal_pos]
+                                is_bullish = signal_name in ("WATCH BUY CE", "FAILED BREAKOUT")
+                                label = {
+                                    "WATCH BUY CE": "BUY CE",
+                                    "WATCH BUY PE": "BUY PE",
+                                    "FAILED BREAKOUT": "FAILED UP",
+                                    "FAILED BREAKDOWN": "FAILED DOWN",
+                                }.get(signal_name, signal_name)
+                                event_rows.append({
+                                    "x": signal_pos,
+                                    "y": float(candle["high"] if is_bullish else candle["low"]),
+                                    "label": label,
+                                    "side": "top" if is_bullish else "bottom",
+                                    "hover": (
+                                        f"{signal_name} | {candle['time']} | "
+                                        f"Close {float(candle['close']):.2f}"
+                                    ),
+                                })
+                            previous_signal = signal_name
+
+                        if event_rows:
+                            chart_engine.add_candle_signal_labels(fig, event_rows, max_labels=12)
                     if intraday_result.get("signal") == "WATCH BUY PE":
                         st.warning("EARLY WARNING: possible BUY PE setup — not a confirmed paper-trade entry.")
                     elif intraday_result.get("signal") == "WATCH BUY CE":
