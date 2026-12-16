@@ -1306,10 +1306,17 @@ if df is not None and not df.empty:
             )
 
             st.write(
-                "**Paper-trade eligible:**",
-                combined_result.get("paper_trade_eligible", False)
+                "**Validated strategy status:**",
+                "PASSED" if combined_result.get("strategy_validated") else "NOT VALIDATED"
             )
-
+            st.write(
+                "**Experimental paper-practice eligible:**",
+                combined_result.get("practice_only_eligible", False)
+            )
+            if combined_result.get("practice_only_eligible") and not combined_result.get("strategy_validated"):
+                st.warning(
+                    "EXPERIMENTAL PRACTICE ONLY: You may record simulated trades after all market, quote, data-quality and risk gates pass. The strategy has not passed historical validation. This does not enable live orders."
+                )
             st.caption(combined_result.get("explanation", ""))
 
             st.markdown("#### Seven engine status")
@@ -1661,9 +1668,9 @@ if paper_engine is not None and journal_engine is not None:
             if not isinstance(combined_state, dict):
                 gate_errors.append("Combined intelligence result is missing.")
             else:
-                if combined_state.get("paper_trade_eligible") is not True:
+                if combined_state.get("practice_only_eligible") is not True:
                     gate_errors.append(
-                        "Combined intelligence has not approved paper trading; run and pass the historical strategy validation first."
+                        "Experimental paper practice is blocked because one or more market, freshness, data-quality, independent-validation, direction or risk gates have not passed."
                     )
 
                 if combined_state.get("risk_ok") is not True:
