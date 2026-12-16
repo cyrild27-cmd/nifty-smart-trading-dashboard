@@ -106,6 +106,7 @@ for _module_label, _module in (
 combined_engine = load_module("combined_intelligence_engine")
 trade_setup_engine = load_module("trade_setup_engine")
 chart_engine = load_module("chart_engine")
+intraday_signal_engine = load_module("intraday_signal_engine")
 
 # Essential modules must be available before the dashboard can present
 # combined intelligence. Optional research modules may be unavailable,
@@ -159,6 +160,7 @@ defaults = {
     "option_data": {},
     "last_fetch": {},
     "market_quotes": {},
+    "intraday_data": {},
     "paper_trades": [],
 }
 
@@ -314,6 +316,22 @@ def get_data():
             df = technical_engine.calculate_indicators(df)
 
         st.session_state["market_data"][index_name] = df
+
+        # Separate one-minute feed for early-warning chart analysis. This is
+        # candle polling, not a tick-by-tick WebSocket stream.
+        try:
+            intraday_df = market_data.fetch_index_candles(
+                token, index_name, interval=1, lookback_days=5
+            )
+            if technical_engine is not None:
+                intraday_df = technical_engine.calculate_indicators(intraday_df)
+            st.session_state["intraday_data"][index_name] = intraday_df
+        except Exception as intraday_error:
+            st.session_state["intraday_data"][index_name] = pd.DataFrame()
+            st.warning(
+                "One-minute early-warning data unavailable: "
+                f"{intraday_error}. Five-minute analysis remains available."
+            )
 
         # Fetch an independent exchange quote snapshot as a cross-check.
         # A quote failure does not discard valid historical candles.
@@ -478,14 +496,21 @@ if df is not None and not df.empty:
     if indicator_columns:
 
         chart_interval = st.selectbox(
-            "Chart timeframe", ["5 minutes", "15 minutes", "30 minutes", "Daily"],
+            "Chart timeframe", ["1 minute", "5 minutes", "15 minutes", "30 minutes", "Daily"],
             key=f"chart_interval_{index_name}"
         )
-        chart_df = df.copy()
+        chart_df = (
+            st.session_state.get("intraday_data", {}).get(index_name, pd.DataFrame()).copy()
+            if chart_interval == "1 minute"
+            else df.copy()
+        )
+        if chart_interval == "1 minute" and chart_df.empty:
+            st.warning("One-minute candles are unavailable; fetch market data again or use the five-minute chart.")
+            chart_df = df.copy()
         if "time" in chart_df.columns:
             chart_df["time"] = pd.to_datetime(chart_df["time"], errors="coerce")
             chart_df = chart_df.dropna(subset=["time"]).sort_values("time")
-        if chart_interval != "5 minutes" and not chart_df.empty:
+        if chart_interval not in {"1 minute", "5 minutes"} and not chart_df.empty:
             rule = {"15 minutes": "15min", "30 minutes": "30min", "Daily": "1D"}[chart_interval]
             indexed = chart_df.set_index("time")
             agg = {c: method for c, method in {
@@ -513,13 +538,45 @@ if df is not None and not df.empty:
                     title=f"{index_name} — {chart_interval}",
                     max_candles=candle_count
                 )
+                if chart_interval == "1 minute" and intraday_signal_engine is not None:
+                    intraday_result = intraday_signal_engine.analyse_intraday(chart_df)
+                    signal_frame = intraday_result.get("frame", pd.DataFrame())
+                    if not signal_frame.empty and "early_signal" in signal_frame:
+                        marked = signal_frame[
+                            signal_frame["early_signal"].astype(str).str.startswith(
+                                ("WATCH BUY", "FAILED")
+                            )
+                        ].tail(20)
+                        if not marked.empty:
+                            fig.add_trace(go.Scatter(
+                                x=[int(signal_frame.index.get_loc(i)) for i in marked.index],
+                                y=marked["low"],
+                                mode="markers+text",
+                                text=marked["early_signal"],
+                                textposition="bottom center",
+                                name="Early warning / failed breakout",
+                                marker={"size": 10, "symbol": "triangle-down"},
+                                hovertemplate="%{text}<br>Index: %{y:.2f}<extra></extra>",
+                            ))
+                    if intraday_result.get("signal") == "WATCH BUY PE":
+                        st.warning("EARLY WARNING: possible BUY PE setup — not a confirmed paper-trade entry.")
+                    elif intraday_result.get("signal") == "WATCH BUY CE":
+                        st.success("EARLY WARNING: possible BUY CE setup — not a confirmed paper-trade entry.")
+                    elif str(intraday_result.get("signal", "")).startswith("FAILED"):
+                        st.warning("FAILED BREAKOUT WARNING: avoid treating this move as a confirmed entry.")
+                    else:
+                        st.info("One-minute early warning: " + str(intraday_result.get("reason", "WAIT")))
+                    if intraday_result.get("volume_ratio") is None:
+                        st.caption("Index volume confirmation unavailable from this candle feed; no volume value is being invented.")
+                    else:
+                        st.caption(f"Last completed signal-bar volume / prior average: {intraday_result['volume_ratio']:.2f}x")
                 st.plotly_chart(
                     fig,
                     use_container_width=True,
                     config={"responsive": True, "displaylogo": False, "scrollZoom": True}
                 )
                 st.caption(
-                    "Historical Upstox OHLC candles — not a live WebSocket stream. "
+                    "Upstox OHLC candles refreshed by polling; not a tick-by-tick WebSocket stream. "
                     f"Chart check: {chart_check['valid_rows']} valid candles; "
                     f"{chart_check['nonzero_bodies']} have visible open-close movement."
                 )
