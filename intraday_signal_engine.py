@@ -7,6 +7,15 @@ import numpy as np
 import pandas as pd
 
 
+def _signal_direction(signal):
+    """Only active watch labels carry direction; failed moves are neutral."""
+    if signal == "WATCH BUY PE":
+        return "BEARISH"
+    if signal == "WATCH BUY CE":
+        return "BULLISH"
+    return "NEUTRAL"
+
+
 def analyse_intraday(df, volume_lookback=20, breakout_lookback=10):
     if df is None or not isinstance(df, pd.DataFrame) or df.empty:
         return {"status": "UNAVAILABLE", "direction": "NEUTRAL",
@@ -72,8 +81,7 @@ def analyse_intraday(df, volume_lookback=20, breakout_lookback=10):
     # Current live candidate uses last completed candle only.
     completed = work.iloc[-2]
     signal = str(completed["early_signal"])
-    direction = "BEARISH" if "PE" in signal or "BREAKDOWN" in signal else (
-        "BULLISH" if "CE" in signal or "BREAKOUT" in signal else "NEUTRAL")
+    direction = _signal_direction(signal)
     return {
         "status": "AVAILABLE",
         "direction": direction,
