@@ -39,3 +39,30 @@ def to_ist_series(values, index=None):
         index=target_index,
         name=getattr(source, "name", None),
     )
+
+
+def format_ist_timestamp(value):
+    """Format ISO timestamps or Unix epoch values as an explicit IST display."""
+    if value is None or value == "":
+        return "Unavailable"
+    try:
+        raw = str(value).strip()
+        if raw.isdigit():
+            numeric = int(raw)
+            if numeric >= 100_000_000_000:
+                ts = pd.to_datetime(numeric, unit="ms", utc=True)
+            elif numeric >= 1_000_000_000:
+                ts = pd.to_datetime(numeric, unit="s", utc=True)
+            else:
+                return "Unavailable"
+        else:
+            ts = pd.Timestamp(value)
+            if pd.isna(ts):
+                return "Unavailable"
+            if ts.tzinfo is None:
+                ts = ts.tz_localize(IST)
+            else:
+                ts = ts.tz_convert(IST)
+        return ts.strftime("%Y-%m-%d %H:%M:%S IST")
+    except (TypeError, ValueError, OverflowError):
+        return "Unavailable"
