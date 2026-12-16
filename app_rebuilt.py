@@ -1259,6 +1259,75 @@ if df is not None and not df.empty:
                     "No numerical levels are being invented. Setup blocker: "
                     + str(active_setup.get("message", "Verified setup unavailable."))
                 )
+
+                # Observation-only option candidate: this does not override
+                # the combined score, risk gate or paper-trade eligibility.
+                watch_confirmation = provisional.get("market_confirmation", {})
+                watch_regime = str(watch_confirmation.get("regime_direction", "")).upper()
+                watch_mtf = str(watch_confirmation.get("multi_timeframe_direction", "")).upper()
+                watch_direction = (
+                    watch_regime
+                    if watch_regime in {"BULLISH", "BEARISH"} and watch_regime == watch_mtf
+                    else None
+                )
+                watch_chain = option_result.get("option_chain") if isinstance(option_result, dict) else None
+
+                if watch_direction and isinstance(watch_chain, pd.DataFrame) and not watch_chain.empty:
+                    watch_type = "CE" if watch_direction == "BULLISH" else "PE"
+                    watch_key_col = f"{watch_type}_Instrument_Key"
+                    watch_bid_col = f"{watch_type}_Bid"
+                    watch_ask_col = f"{watch_type}_Ask"
+                    watch_ltp_col = f"{watch_type}_LTP"
+                    watch_required = {"strike", "spot", watch_key_col, watch_bid_col, watch_ask_col, watch_ltp_col}
+                    if watch_required.issubset(watch_chain.columns):
+                        watch_frame = watch_chain.copy()
+                        for watch_col in ("strike", "spot", watch_bid_col, watch_ask_col, watch_ltp_col):
+                            watch_frame[watch_col] = pd.to_numeric(watch_frame[watch_col], errors="coerce")
+                        watch_frame = watch_frame.dropna(subset=["strike", "spot", watch_bid_col, watch_ask_col, watch_ltp_col])
+                        watch_frame = watch_frame[
+                            (watch_frame["strike"] > 0) & (watch_frame["spot"] > 0)
+                            & (watch_frame[watch_bid_col] > 0)
+                            & (watch_frame[watch_ask_col] >= watch_frame[watch_bid_col])
+                            & (watch_frame[watch_ltp_col] > 0)
+                            & watch_frame[watch_key_col].notna()
+                        ].copy()
+                        if not watch_frame.empty:
+                            watch_frame["watch_spread"] = (
+                                watch_frame[watch_ask_col] - watch_frame[watch_bid_col]
+                            ) / ((watch_frame[watch_ask_col] + watch_frame[watch_bid_col]) / 2)
+                            watch_frame = watch_frame[watch_frame["watch_spread"] <= 0.10]
+                        if not watch_frame.empty:
+                            watch_frame["atm_distance"] = (watch_frame["strike"] - watch_frame["spot"]).abs()
+                            watch_row = watch_frame.sort_values(["atm_distance", "watch_spread"]).iloc[0]
+                            watch_entry = float(watch_row[watch_ask_col])
+                            watch_stop = round(watch_entry * 0.75, 2)
+                            watch_target = round(watch_entry + (watch_entry - watch_stop) * 3.5, 2)
+                            st.markdown("#### Option-chain watch candidate — NOT an approved trade")
+                            st.info(
+                                f"{watch_direction} bias from matching regime and multi-timeframe readings. "
+                                f"Observe BUY {watch_type} at strike {float(watch_row['strike']):,.0f} "
+                                f"({str(watch_row.get('expiry', 'expiry unavailable'))}). "
+                                "The combined evidence score has not passed the trade threshold."
+                            )
+                            watch_cols = st.columns(3)
+                            watch_cols[0].metric("Option LTP", f"₹{float(watch_row[watch_ltp_col]):,.2f}")
+                            watch_cols[1].metric("Bid / Ask", f"₹{float(watch_row[watch_bid_col]):,.2f} / ₹{float(watch_row[watch_ask_col]):,.2f}")
+                            watch_cols[2].metric("Spread", f"{float(watch_row['watch_spread']) * 100:.2f}%")
+                            st.caption(
+                                f"Observation-only reference entry (ask) ₹{watch_entry:,.2f}; "
+                                f"illustrative stop ₹{watch_stop:,.2f}; illustrative target ₹{watch_target:,.2f}. "
+                                "The 25% stop and 3.5R target are experimental assumptions, not validated rules. "
+                                "This watch candidate cannot be submitted as a paper trade."
+                            )
+                        else:
+                            st.caption(f"No clean {watch_type} watch contract: valid two-sided quotes with spread at or below 10% were not found.")
+                    else:
+                        st.caption("Option-chain watch candidate unavailable: required strike, LTP, bid/ask or instrument-key fields are missing.")
+                elif not watch_direction:
+                    st.caption("No directional option watch candidate: regime and multi-timeframe direction do not agree.")
+                else:
+                    st.caption("Option-chain watch candidate unavailable: fetch a fresh option chain for this index.")
+
             st.write(
                 "**Evidence score:**",
                 combined_result.get("score", 0)
