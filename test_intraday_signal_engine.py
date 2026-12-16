@@ -31,3 +31,31 @@ def test_failed_breakout_is_not_a_directional_trade_signal():
     assert intraday_signal_engine._signal_direction("FAILED BREAKOUT") == "NEUTRAL"
     assert intraday_signal_engine._signal_direction("WATCH BUY PE") == "BEARISH"
     assert intraday_signal_engine._signal_direction("WATCH BUY CE") == "BULLISH"
+
+
+def test_forming_candle_does_not_mark_prior_breakdown_as_failed():
+    # Establish a bearish EMA structure, then break support. Two completed
+    # candles hold below support; only the still-forming final candle rebounds.
+    closes = [120 - i for i in range(25)] + [96.0] * 10
+    closes += [94.5, 94.0, 93.5, 96.0]
+    rows = []
+    for i, close in enumerate(closes):
+        if i < 35:
+            low, high, open_price = close - 0.5, close + 0.5, close
+        elif i == 35:
+            low, high, open_price = 94.0, 96.0, 95.5
+        elif i == 36:
+            low, high, open_price = 93.5, 94.5, 94.5
+        elif i == 37:
+            low, high, open_price = 93.0, 94.0, 94.0
+        else:
+            low, high, open_price = 95.0, 97.0, 95.5
+        rows.append({
+            "time": pd.Timestamp("2026-12-16 09:15", tz="Asia/Kolkata") + pd.Timedelta(minutes=i),
+            "open": open_price, "high": high, "low": low, "close": close,
+            "volume": float("nan"),
+        })
+
+    result = intraday_signal_engine.analyse_intraday(pd.DataFrame(rows))
+    assert result["frame"].iloc[35]["early_signal"] == "WATCH BUY PE"
+    assert not bool(result["frame"].iloc[35]["fake_breakout"])
