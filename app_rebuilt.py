@@ -504,9 +504,12 @@ if df is not None and not df.empty:
             if chart_interval == "1 minute"
             else df.copy()
         )
+        using_one_minute = chart_interval == "1 minute" and not chart_df.empty
+        chart_title_interval = chart_interval
         if chart_interval == "1 minute" and chart_df.empty:
-            st.warning("One-minute candles are unavailable; fetch market data again or use the five-minute chart.")
+            st.warning("One-minute candles are unavailable; displaying the five-minute chart instead.")
             chart_df = df.copy()
+            chart_title_interval = "5 minutes (fallback)"
         if "time" in chart_df.columns:
             chart_df["time"] = pd.to_datetime(chart_df["time"], errors="coerce")
             chart_df = chart_df.dropna(subset=["time"]).sort_values("time")
@@ -523,7 +526,7 @@ if df is not None and not df.empty:
                     chart_df = technical_engine.calculate_indicators(chart_df)
                 except Exception:
                     pass
-        st.subheader(f"{index_name} Price Chart — {chart_interval}")
+        st.subheader(f"{index_name} Price Chart — {chart_title_interval}")
         candle_count = st.selectbox(
             "Candles displayed (smaller number is clearer on mobile)",
             [60, 80, 120, 180],
@@ -535,10 +538,10 @@ if df is not None and not df.empty:
             try:
                 fig, chart_check = chart_engine.build_candlestick_figure(
                     chart_df,
-                    title=f"{index_name} — {chart_interval}",
+                    title=f"{index_name} — {chart_title_interval}",
                     max_candles=candle_count
                 )
-                if chart_interval == "1 minute" and intraday_signal_engine is not None:
+                if using_one_minute and intraday_signal_engine is not None:
                     intraday_result = intraday_signal_engine.analyse_intraday(chart_df)
                     signal_frame = intraday_result.get("frame", pd.DataFrame())
                     if not signal_frame.empty and "early_signal" in signal_frame:
