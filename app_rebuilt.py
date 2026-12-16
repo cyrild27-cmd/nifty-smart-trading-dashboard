@@ -77,6 +77,7 @@ backtest_engine = load_module("Backtesting_Engine")
 journal_engine = load_module("trade_journal")
 performance_engine = load_module("performance_engine")
 news_engine = load_module("market_news")
+institutional_flow_engine = load_module("institutional_flow_engine")
 
 # Streamlit can keep Python modules cached across reruns. Explicitly reload
 # these two engines so the dashboard uses the functions in the deployed
@@ -130,6 +131,7 @@ OPTIONAL_MODULES = {
     "trade_journal": journal_engine,
     "performance_engine": performance_engine,
     "market_news": news_engine,
+    "institutional_flow_engine": institutional_flow_engine,
     "combined_intelligence_engine": combined_engine,
 }
 
@@ -792,6 +794,46 @@ if futures_data:
 
 else:
     st.info("Fetch futures data to view futures intelligence.")
+
+
+# =========================================================
+# 9. INSTITUTIONAL FLOW CONTEXT
+# =========================================================
+
+st.header("3A. Institutional Flow — FII / DII")
+st.caption(
+    "Daily published institutional activity. These figures are contextual only; "
+    "they are not live intraday order flow and cannot identify who is buying each minute."
+)
+if institutional_flow_engine is None:
+    st.warning("Institutional-flow module is unavailable.")
+else:
+    if st.button("Fetch Daily FII / DII Activity", use_container_width=True):
+        if not token:
+            st.warning("Enter your Upstox token first.")
+        else:
+            try:
+                with st.spinner("Fetching daily institutional activity..."):
+                    st.session_state["institutional_flow_result"] = (
+                        institutional_flow_engine.fetch_institutional_flows(token, lookback_days=30)
+                    )
+            except Exception as flow_error:
+                st.session_state["institutional_flow_result"] = None
+                st.warning(f"FII / DII activity unavailable: {flow_error}")
+    flow_result = st.session_state.get("institutional_flow_result")
+    if isinstance(flow_result, dict):
+        flow_df = flow_result.get("data")
+        if isinstance(flow_df, pd.DataFrame) and not flow_df.empty:
+            st.dataframe(flow_df, use_container_width=True, hide_index=True)
+            st.caption(
+                f"Source: {flow_result.get('source')} | "
+                f"Fetched: {format_ist_timestamp(flow_result.get('fetched_at_ist'))}. "
+                + flow_result.get("disclaimer", "")
+            )
+        else:
+            st.info("No FII / DII records were returned for the selected lookback.")
+    else:
+        st.info("Select Fetch Daily FII / DII Activity to load the latest published figures.")
 
 
 # =========================================================
