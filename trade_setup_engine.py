@@ -8,7 +8,7 @@ import risk_engine
 
 
 def build_option_setup(option_chain, market_direction, lot_size, max_risk,
-                       brokerage_per_order=20, slippage_per_unit=0,
+                       brokerage_per_order=20, slippage_per_unit=0, max_quantity=None,
                        stop_fraction=0.25, reward_multiple=3.5):
     """Select nearest-ATM CE/PE and derive LONG-option levels from verified quotes.
 
@@ -65,7 +65,7 @@ def build_option_setup(option_chain, market_direction, lot_size, max_risk,
 
     sizing = risk_engine.calculate_position_size(
         entry_price=entry, stop_loss=stop, max_risk=budget,
-        lot_size=lot, side="LONG",
+        lot_size=lot, side="LONG", max_quantity=max_quantity,
         slippage_per_unit=slippage_per_unit,
         brokerage_per_order=brokerage_per_order,
     )
