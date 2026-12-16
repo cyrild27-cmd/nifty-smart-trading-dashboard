@@ -23,3 +23,11 @@ def test_empty_data_is_blocked():
     result = intraday_signal_engine.analyse_intraday(pd.DataFrame())
     assert result["status"] == "UNAVAILABLE"
     assert result["signal"] == "WAIT"
+
+
+def test_failed_breakout_is_not_a_directional_trade_signal():
+    # The UI must not interpret a failed breakdown/breakout as a fresh entry.
+    assert intraday_signal_engine._signal_direction("FAILED BREAKDOWN") == "NEUTRAL"
+    assert intraday_signal_engine._signal_direction("FAILED BREAKOUT") == "NEUTRAL"
+    assert intraday_signal_engine._signal_direction("WATCH BUY PE") == "BEARISH"
+    assert intraday_signal_engine._signal_direction("WATCH BUY CE") == "BULLISH"
