@@ -977,6 +977,7 @@ else:
 
 st.header("8. Seven-Engine Combined Intelligence")
 active_lot_size = None
+active_setup = {"available": False, "message": "Fetch fresh option-chain data and market data to calculate a setup."}
 if df is not None and not df.empty:
 
     if combined_engine is None:
@@ -1083,7 +1084,8 @@ if df is not None and not df.empty:
                     brokerage_per_order=20,
                     slippage_per_unit=0,
                     stop_fraction=0.25,
-                    reward_multiple=3.5
+                    reward_multiple=3.5,
+                    max_quantity=int(max_paper_quantity)
                 )
 
             if active_setup.get("available") is True:
@@ -1514,9 +1516,16 @@ if paper_engine is not None and journal_engine is not None:
 
             if contract_options:
                 contract_labels = list(contract_options.keys())
+                proposed_key = active_setup.get("instrument_key")
+                proposed_index = next(
+                    (i for i, label in enumerate(contract_labels)
+                     if contract_options[label] == proposed_key),
+                    0
+                )
                 paper_contract_label = st.selectbox(
                     "Verified Option Contract",
-                    contract_labels
+                    contract_labels,
+                    index=proposed_index
                 )
                 paper_symbol = contract_options[
                     paper_contract_label
