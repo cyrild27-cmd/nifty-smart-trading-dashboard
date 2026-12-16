@@ -445,4 +445,142 @@ def run_backtest(
                                 )
 
                                 target = (
-                                    entry_price
+                                    entry_price + stop_distance * rr
+                                )
+                            else:
+                                stop = (
+                                    entry_price + stop_distance
+                                )
+                                target = (
+                                    entry_price - stop_distance * rr
+                                )
+
+                            # Slippage is applied adversely on entry.
+                            actual_entry = (
+                                entry_price + slippage
+                                if signal == 1
+                                else entry_price - slippage
+                            )
+
+                            position = {
+                                "direction": signal,
+                                "entry_time": current_time,
+                                "entry_price": actual_entry,
+                                "quantity": quantity,
+                                "stop_loss": stop,
+                                "target": target
+                            }
+
+                            # The entry candle can also hit the stop or target.
+                            # Use the conservative stop-first assumption if both occur.
+                            entry_bar_stop = (
+                                row["low"] <= stop if signal == 1
+                                else row["high"] >= stop
+                            )
+                            entry_bar_target = (
+                                row["high"] >= target if signal == 1
+                                else row["low"] <= target
+                            )
+                            if entry_bar_stop or entry_bar_target:
+                                same_bar_exit = stop if entry_bar_stop else target
+                                if signal == 1:
+                                    same_bar_gross = (same_bar_exit - actual_entry) * quantity
+                                else:
+                                    same_bar_gross = (actual_entry - same_bar_exit) * quantity
+                                same_bar_costs = (
+                                    brokerage * 2 + slippage * quantity * 2
+                                )
+                                same_bar_net = same_bar_gross - same_bar_costs
+                                equity += same_bar_net
+                                trades.append({
+                                    "entry_time": current_time,
+                                    "exit_time": current_time,
+                                    "direction": "LONG" if signal == 1 else "SHORT",
+                                    "entry_price": actual_entry,
+                                    "exit_price": same_bar_exit,
+                                    "quantity": quantity,
+                                    "stop_loss": stop,
+                                    "target": target,
+                                    "gross_pnl": round(same_bar_gross, 2),
+                                    "costs": round(same_bar_costs, 2),
+                                    "net_pnl": round(same_bar_net, 2),
+                                    "exit_reason": "STOP LOSS" if entry_bar_stop else "TARGET",
+                                    "capital_after_trade": round(equity, 2)
+                                })
+                                position = None
+
+        equity_records.append({
+            "time": current_time,
+            "equity": round(equity, 2)
+        })
+
+    equity_curve = pd.DataFrame(equity_records)
+
+    if equity_curve.empty:
+        equity_curve = pd.DataFrame([
+            {"time": data.iloc[-1]["time"], "equity": equity}
+        ])
+
+    trades_df = pd.DataFrame(trades)
+
+    if not trades_df.empty:
+        wins = int((trades_df["net_pnl"] > 0).sum())
+        losses = int((trades_df["net_pnl"] <= 0).sum())
+        net_profit = float(trades_df["net_pnl"].sum())
+        gross_profit = float(
+            trades_df.loc[trades_df["net_pnl"] > 0, "net_pnl"].sum()
+        )
+        gross_loss = abs(float(
+            trades_df.loc[trades_df["net_pnl"] < 0, "net_pnl"].sum()
+        ))
+        profit_factor = (
+            gross_profit / gross_loss if gross_loss > 0
+            else (float("inf") if gross_profit > 0 else 0.0)
+        )
+        win_rate = wins / len(trades_df) * 100
+    else:
+        wins = losses = 0
+        net_profit = 0.0
+        profit_factor = 0.0
+        win_rate = 0.0
+
+    running_peak = equity_curve["equity"].cummax()
+    drawdown = equity_curve["equity"] - running_peak
+    max_drawdown = abs(float(drawdown.min())) if len(drawdown) else 0.0
+
+    return {
+        "initial_capital": capital,
+        "final_capital": round(equity, 2),
+        "net_profit": round(net_profit, 2),
+        "return_percent": round((equity - capital) / capital * 100, 2),
+        "total_trades": len(trades_df),
+        "winning_trades": wins,
+        "losing_trades": losses,
+        "win_rate": round(win_rate, 2),
+        "profit_factor": (
+            round(profit_factor, 2)
+            if np.isfinite(profit_factor) else "Unlimited"
+        ),
+        "max_drawdown": round(max_drawdown, 2),
+        "trades": trades_df,
+        "equity_curve": equity_curve,
+        "assumptions": {
+            "execution": "Signal at prior candle close; entry at next candle open",
+            "same_candle_stop_target": "Stop loss assumed first",
+            "costs": "Configured brokerage and slippage included",
+            "position_sizing": "Risk-based quantity, capped by available cash",
+            "limitations": "Simplified backtest; excludes taxes, exchange fees, impact and instrument lot rules"
+        }
+    }
+
+
+def calculate_backtest_metrics(result):
+    """Return a compact metrics dictionary from run_backtest output."""
+    if not isinstance(result, dict):
+        raise ValueError("Backtest result must be a dictionary.")
+    keys = [
+        "initial_capital", "final_capital", "net_profit",
+        "return_percent", "total_trades", "winning_trades",
+        "losing_trades", "win_rate", "profit_factor", "max_drawdown"
+    ]
+    return {key: result.get(key) for key in keys}
