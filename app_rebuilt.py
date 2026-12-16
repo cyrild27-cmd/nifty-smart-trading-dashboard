@@ -1099,9 +1099,28 @@ if df is not None and not df.empty:
                     max_quantity=int(max_paper_quantity)
                 )
             elif not provisional_is_confirmed:
+                provisional_score = provisional.get("score")
+                provisional_score_text = (
+                    f"{float(provisional_score):.0f}"
+                    if isinstance(provisional_score, (int, float))
+                    else "unavailable"
+                )
+                provisional_decision = str(
+                    provisional.get("proposed_decision", "WAIT")
+                )
+                provisional_reason = (
+                    "Combined score is between -5 and +5; a bearish setup requires a score of -5 or lower, and a bullish setup requires +5 or higher."
+                    if provisional_direction == "NEUTRAL"
+                    else "The market confirmation, freshness, conflict or setup-direction gate has not passed."
+                )
                 active_setup = {
                     "available": False,
-                    "message": "Direction is not sufficiently confirmed by regime, timeframes, freshness and combined evidence. Wait; no contract or prices are proposed."
+                    "message": (
+                        f"No setup: final combined direction is {provisional_direction} "
+                        f"(score {provisional_score_text}; decision {provisional_decision}). "
+                        f"{provisional_reason} The timeframe/regime bias alone is not enough. "
+                        "Wait for a qualifying combined signal; no contract or prices are proposed."
+                    )
                 }
 
             if active_setup.get("available") is True:
