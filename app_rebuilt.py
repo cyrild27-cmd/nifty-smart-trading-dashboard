@@ -1215,14 +1215,16 @@ if df is not None and not df.empty:
                 combined_result.get("direction", "UNKNOWN")
             )
 
+            st.markdown("#### Proposed paper-trade levels (option premium in ₹)")
             if active_setup.get("available") is True:
+                level_col1, level_col2, level_col3 = st.columns(3)
+                level_col1.metric("ENTRY (ASK)", f"₹{float(active_setup['entry']):,.2f}")
+                level_col2.metric("STOP LOSS", f"₹{float(active_setup['stop_loss']):,.2f}")
+                level_col3.metric("TARGET", f"₹{float(active_setup['target']):,.2f}")
                 st.success(
-                    f"Proposed option: {active_setup['strike']:,.0f} "
+                    f"Contract: {active_setup['strike']:,.0f} "
                     f"{active_setup['option_type']} | "
-                    f"Entry ₹{active_setup['entry']:.2f} (ask) | "
-                    f"Stop ₹{active_setup['stop_loss']:.2f} | "
-                    f"Target ₹{active_setup['target']:.2f} | "
-                    f"Quantity {active_setup['quantity']}"
+                    f"Quantity: {active_setup['quantity']} units"
                 )
                 st.caption(
                     active_setup.get("message", "")
@@ -1230,7 +1232,14 @@ if df is not None and not df.empty:
                     + f"Cost-adjusted reward/risk: {active_setup['reward_risk']['reward_risk']}:1."
                 )
             else:
-                st.warning("No paper-trade levels proposed: " + str(active_setup.get("message", "Setup unavailable.")))
+                unavailable_col1, unavailable_col2, unavailable_col3 = st.columns(3)
+                unavailable_col1.metric("ENTRY (ASK)", "Unavailable")
+                unavailable_col2.metric("STOP LOSS", "Unavailable")
+                unavailable_col3.metric("TARGET", "Unavailable")
+                st.warning(
+                    "No numerical levels are being invented. Setup blocker: "
+                    + str(active_setup.get("message", "Verified setup unavailable."))
+                )
             st.write(
                 "**Evidence score:**",
                 combined_result.get("score", 0)
