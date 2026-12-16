@@ -23,3 +23,13 @@ def test_mixed_naive_and_aware_series_normalizes_without_shifting_naive():
     assert pd.isna(result.iloc[2])
     assert pd.api.types.is_datetime64_any_dtype(result.dtype)
     assert str(result.dt.tz) == "Asia/Kolkata"
+
+
+def test_epoch_millisecond_quote_time_formats_as_ist():
+    from timestamp_utils import format_ist_timestamp
+    assert format_ist_timestamp("1797403566000") == "2026-12-16 12:16:06 IST"
+
+
+def test_invalid_quote_time_is_unavailable():
+    from timestamp_utils import format_ist_timestamp
+    assert format_ist_timestamp("not-a-timestamp") == "Unavailable"
