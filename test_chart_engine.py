@@ -37,3 +37,22 @@ def test_doji_candles_are_reported_without_changing_prices():
     chart_df, diagnostics = prepare_chart_data(df, max_candles=20)
     assert diagnostics["nonzero_bodies"] == 0
     assert (chart_df["open"] == chart_df["close"]).all()
+
+
+def test_signal_labels_are_anchored_to_exact_candles_and_staggered():
+    from chart_engine import add_candle_signal_labels
+    import plotly.graph_objects as go
+
+    fig = go.Figure()
+    events = [
+        {"x": 4, "y": 24990, "label": "BUY PE", "side": "bottom"},
+        {"x": 5, "y": 25020, "label": "BUY CE", "side": "top"},
+        {"x": 6, "y": 24985, "label": "FAILED DOWN", "side": "bottom"},
+    ]
+    add_candle_signal_labels(fig, events)
+
+    assert len(fig.layout.annotations) == 3
+    assert [item.x for item in fig.layout.annotations] == [4, 5, 6]
+    assert [item.y for item in fig.layout.annotations] == [24990, 25020, 24985]
+    assert len({item.ay for item in fig.layout.annotations}) == 3
+    assert all(item.showarrow for item in fig.layout.annotations)
