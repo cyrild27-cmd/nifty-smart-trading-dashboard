@@ -542,14 +542,16 @@ if df is not None and not df.empty:
                     intraday_result = intraday_signal_engine.analyse_intraday(chart_df)
                     signal_frame = intraday_result.get("frame", pd.DataFrame())
                     if not signal_frame.empty and "early_signal" in signal_frame:
-                        marked = signal_frame[
-                            signal_frame["early_signal"].astype(str).str.startswith(
+                        chart_start = max(0, len(signal_frame) - int(candle_count))
+                        visible_signals = signal_frame.iloc[chart_start:].copy()
+                        marked = visible_signals[
+                            visible_signals["early_signal"].astype(str).str.startswith(
                                 ("WATCH BUY", "FAILED")
                             )
                         ].tail(20)
                         if not marked.empty:
                             fig.add_trace(go.Scatter(
-                                x=[int(signal_frame.index.get_loc(i)) for i in marked.index],
+                                x=[int(i - chart_start) for i in marked.index],
                                 y=marked["low"],
                                 mode="markers+text",
                                 text=marked["early_signal"],
