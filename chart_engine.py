@@ -83,6 +83,45 @@ def prepare_chart_data(df, max_candles=80):
     return valid, diagnostics
 
 
+def add_candle_signal_labels(fig, events, max_labels=12):
+    """Add readable labels whose arrow tips point to the exact signal candle.
+
+    Annotation boxes are staggered in pixel space, rather than moving their
+    candle coordinates, so labels remain attached to the correct OHLC bar.
+    """
+    if fig is None or not events:
+        return fig
+
+    selected = list(events)[-max(1, int(max_labels)):]
+    top_levels = [30, 52, 74, 96]
+    bottom_levels = [-30, -52, -74, -96]
+    for position, event in enumerate(selected):
+        side = "top" if event.get("side") == "top" else "bottom"
+        levels = top_levels if side == "top" else bottom_levels
+        level = levels[position % len(levels)]
+        fig.add_annotation(
+            x=int(event["x"]),
+            y=float(event["y"]),
+            xref="x",
+            yref="y",
+            text=str(event["label"]),
+            hovertext=str(event.get("hover", event["label"])),
+            showarrow=True,
+            arrowhead=2,
+            arrowsize=1,
+            arrowwidth=1,
+            ax=0,
+            ay=-level,
+            bgcolor="rgba(255,255,255,0.92)",
+            bordercolor="#008F5A" if side == "top" else "#C62828",
+            borderwidth=1,
+            borderpad=3,
+            font={"size": 10, "color": "#202124"},
+            align="center",
+        )
+    return fig
+
+
 def build_candlestick_figure(df, title, max_candles=80):
     """Build a candlestick chart with evenly spaced bars and optional EMA overlays.
 
