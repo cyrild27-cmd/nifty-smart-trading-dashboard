@@ -10,6 +10,7 @@ except Exception:
     go = None
 from datetime import date
 from zoneinfo import ZoneInfo
+from timestamp_utils import format_ist_timestamp
 
 # =========================================================
 # 1. PAGE CONFIGURATION
@@ -442,7 +443,7 @@ if df is not None and not df.empty:
         show_metric("Index VWAP", latest.get("vwap"))
 
     if "time" in df.columns:
-        st.caption(f"Latest candle: {latest['time']}")
+        st.caption(f"Latest candle: {format_ist_timestamp(latest['time'])}")
     if quote_snapshot:
         if quote_snapshot.get("error"):
             st.caption(f"Quote snapshot unavailable: {quote_snapshot['error']}")
@@ -450,7 +451,7 @@ if df is not None and not df.empty:
             st.caption(
                 f"Quote source: {quote_snapshot.get('source', 'Upstox')} | "
                 f"Provider timestamp: {quote_snapshot.get('timestamp', 'Not supplied')} | "
-                f"Last trade time: {quote_snapshot.get('last_trade_time', 'Not supplied')} | "
+                f"Last trade time: {format_ist_timestamp(quote_snapshot.get('last_trade_time'))} | "
                 f"Fetched: {quote_snapshot.get('fetched_at_ist', 'Unknown')}"
             )
     diagnostics = df.attrs.get("diagnostics", {}) if hasattr(df, "attrs") else {}
