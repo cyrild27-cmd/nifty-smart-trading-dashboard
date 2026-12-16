@@ -1071,14 +1071,25 @@ if df is not None and not df.empty:
             trade_side = "LONG"
             quantity = 0
 
+            provisional_confirmation = provisional.get("market_confirmation", {})
+            provisional_direction = provisional.get("direction", "NEUTRAL")
+            provisional_is_confirmed = (
+                provisional_confirmation.get("status") == "CONFIRMED"
+                and provisional.get("freshness_ok") is True
+                and not provisional.get("conflicts")
+                and provisional.get("proposed_decision") in {"BUY SETUP", "BEARISH SETUP"}
+                and provisional_direction in {"BULLISH", "BEARISH"}
+            )
+
             if (
                 option_result is not None
                 and active_lot_size is not None
                 and trade_setup_engine is not None
+                and provisional_is_confirmed
             ):
                 active_setup = trade_setup_engine.build_option_setup(
                     option_result.get("option_chain"),
-                    provisional.get("direction"),
+                    provisional_direction,
                     active_lot_size,
                     risk_limit,
                     brokerage_per_order=20,
@@ -1087,6 +1098,11 @@ if df is not None and not df.empty:
                     reward_multiple=3.5,
                     max_quantity=int(max_paper_quantity)
                 )
+            elif not provisional_is_confirmed:
+                active_setup = {
+                    "available": False,
+                    "message": "Direction is not sufficiently confirmed by regime, timeframes, freshness and combined evidence. Wait; no contract or prices are proposed."
+                }
 
             if active_setup.get("available") is True:
                 entry = float(active_setup["entry"])
