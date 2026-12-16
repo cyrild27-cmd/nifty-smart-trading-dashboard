@@ -1,3 +1,4 @@
+import math
 import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -20,7 +21,7 @@ def safe_float(value):
     try:
         number = float(value)
 
-        if pd.isna(number):
+        if not math.isfinite(number):
             return None
 
         return number
