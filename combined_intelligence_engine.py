@@ -253,16 +253,24 @@ def build_combined_intelligence(
         decision = proposed_label
         explanation = "The required evidence and safety gates passed; this is a paper-review setup, not an order instruction."
 
-    if decision in {"BUY SETUP", "BEARISH SETUP"} and not strategy_passed:
-        paper_trade_eligible = False
-    else:
-        paper_trade_eligible = bool(
-            decision in {"BUY SETUP", "BEARISH SETUP"}
-            and strategy_passed
-            and risk_ok
-            and not quality_block
-            and not validation_block
-        )
+    # Keep formal strategy approval separate from an explicitly experimental
+    # paper-practice pathway. Practice may record simulated trades only when
+    # every live-data, direction, quality, validation and risk gate passes.
+    # It does not certify strategy performance or enable live orders.
+    practice_only_eligible = bool(
+        decision in {"BUY SETUP", "BEARISH SETUP"}
+        and risk_ok
+        and freshness_ok
+        and quality_available
+        and not quality_block
+        and validation_available
+        and not validation_block
+        and technical.get("available")
+        and derivatives_available
+        and market_available
+        and not conflicts
+    )
+    paper_trade_eligible = bool(practice_only_eligible and strategy_passed)
 
     if decision in {"BUY SETUP", "BEARISH SETUP"}:
         confidence = (
@@ -328,6 +336,8 @@ def build_combined_intelligence(
             "options": options_score,
         },
         "paper_trade_eligible": paper_trade_eligible,
+        "practice_only_eligible": practice_only_eligible,
+        "strategy_validated": strategy_passed,
         "risk_ok": risk_ok,
         "freshness_ok": bool(freshness_ok),
         "quality_status": quality_status,
