@@ -39,8 +39,28 @@ def test_bullish_setup_requires_all_safety_gates():
     assert result["risk_ok"] is True
     assert result["freshness_ok"] is True
     assert result["paper_trade_eligible"] is False  # strategy validation not supplied
+    assert result["practice_only_eligible"] is True  # isolated simulation practice is allowed
+    assert result["strategy_validated"] is False
     assert len(result["engines"]) == 7
 
+
+
+def test_practice_mode_still_requires_all_safety_gates():
+    args = _inputs()
+    args["risk_result"] = {"risk_ok": False}
+    result = engine.build_combined_intelligence(**args)
+    assert result["practice_only_eligible"] is False
+
+    args = _inputs()
+    args["validation_report"] = {"status": "RED"}
+    result = engine.build_combined_intelligence(**args)
+    assert result["practice_only_eligible"] is False
+
+    args = _inputs()
+    args["strategy_validation"] = {"status": "PASSED"}
+    result = engine.build_combined_intelligence(**args)
+    assert result["practice_only_eligible"] is True
+    assert result["paper_trade_eligible"] is True
 
 def test_risk_failure_blocks_trade():
     args = _inputs()
