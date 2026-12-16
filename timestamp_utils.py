@@ -50,9 +50,9 @@ def format_ist_timestamp(value):
         if raw.isdigit():
             numeric = int(raw)
             if numeric >= 100_000_000_000:
-                ts = pd.to_datetime(numeric, unit="ms", utc=True)
+                ts = pd.to_datetime(numeric, unit="ms", utc=True).tz_convert(IST)
             elif numeric >= 1_000_000_000:
-                ts = pd.to_datetime(numeric, unit="s", utc=True)
+                ts = pd.to_datetime(numeric, unit="s", utc=True).tz_convert(IST)
             else:
                 return "Unavailable"
         else:
