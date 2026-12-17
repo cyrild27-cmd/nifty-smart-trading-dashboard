@@ -531,7 +531,7 @@ if df is not None and not df.empty:
         st.subheader(f"{index_name} Price Chart — {chart_title_interval}")
         candle_count = st.selectbox(
             "Candles displayed (smaller number is clearer on mobile)",
-            [60, 80, 120, 180],
+            [30, 40, 60, 80],
             index=1,
             key=f"chart_candle_count_{index_name}_{chart_interval}"
         )
@@ -579,7 +579,7 @@ if df is not None and not df.empty:
                             previous_signal = signal_name
 
                         if event_rows:
-                            chart_engine.add_candle_signal_labels(fig, event_rows, max_labels=12)
+                            chart_engine.add_candle_signal_labels(fig, event_rows, max_labels=6)
                     if intraday_result.get("signal") == "WATCH BUY PE":
                         st.warning("EARLY WARNING: possible BUY PE setup — not a confirmed paper-trade entry.")
                     elif intraday_result.get("signal") == "WATCH BUY CE":
