@@ -56,3 +56,17 @@ def test_signal_labels_are_anchored_to_exact_candles_and_staggered():
     assert [item.y for item in fig.layout.annotations] == [24990, 25020, 24985]
     assert len({item.ay for item in fig.layout.annotations}) == 3
     assert all(item.showarrow for item in fig.layout.annotations)
+
+
+def test_signal_label_limit_keeps_latest_events_only():
+    from chart_engine import add_candle_signal_labels
+    import plotly.graph_objects as go
+
+    fig = go.Figure()
+    events = [
+        {"x": i, "y": 25000 + i, "label": "BUY", "side": "bottom"}
+        for i in range(9)
+    ]
+    add_candle_signal_labels(fig, events, max_labels=4)
+
+    assert [item.x for item in fig.layout.annotations] == [5, 6, 7, 8]
