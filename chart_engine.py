@@ -93,8 +93,8 @@ def add_candle_signal_labels(fig, events, max_labels=12):
         return fig
 
     selected = list(events)[-max(1, int(max_labels)):]
-    top_levels = [30, 52, 74, 96]
-    bottom_levels = [-30, -52, -74, -96]
+    top_levels = [38, 70, 102, 134]
+    bottom_levels = [-38, -70, -102, -134]
     for position, event in enumerate(selected):
         side = "top" if event.get("side") == "top" else "bottom"
         levels = top_levels if side == "top" else bottom_levels
@@ -135,7 +135,7 @@ def build_candlestick_figure(df, title, max_candles=80):
 
     x_values = list(range(len(chart_df)))
     time_labels = chart_df["time"].dt.strftime("%d %b %Y %H:%M").tolist()
-    tick_count = min(8, len(chart_df))
+    tick_count = min(6, len(chart_df))
     tick_positions = sorted(set(
         int(round(i * (len(chart_df) - 1) / max(1, tick_count - 1)))
         for i in range(tick_count)
@@ -259,11 +259,11 @@ def build_candlestick_figure(df, title, max_candles=80):
                 marker={"symbol": "triangle-down", "size": 13, "color": "#C62828"},
             ))
         if technical_events:
-            add_candle_signal_labels(fig, technical_events, max_labels=12)
+            add_candle_signal_labels(fig, technical_events, max_labels=6)
 
     fig.update_layout(
         title={"text": title, "x": 0.02, "xanchor": "left"},
-        height=560,
+        height=640,
         autosize=True,
         template="plotly_white",
         margin={"l": 8, "r": 8, "t": 48, "b": 8},
