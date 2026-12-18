@@ -180,11 +180,25 @@ def fetch_full_market_quote(token: str, instrument_key: str) -> dict:
         except (TypeError, ValueError):
             return None
 
+    depth = quote_data.get("depth") if isinstance(quote_data.get("depth"), dict) else {}
+    buy_depth = depth.get("buy") if isinstance(depth.get("buy"), list) else []
+    sell_depth = depth.get("sell") if isinstance(depth.get("sell"), list) else []
+
+    def best_depth_price(levels):
+        for level in levels:
+            if isinstance(level, dict):
+                price = number(level.get("price"))
+                if price is not None and price > 0:
+                    return price
+        return None
+
     return {
         "source": "Upstox Full Market Quotes V3",
         "instrument_key": instrument_key,
         "symbol": quote_data.get("symbol"),
         "last_price": number(quote_data.get("last_price")),
+        "bid_price": best_depth_price(buy_depth),
+        "ask_price": best_depth_price(sell_depth),
         "volume": number(quote_data.get("volume")),
         "average_price": number(quote_data.get("average_price")),
         "oi": number(quote_data.get("oi")),
