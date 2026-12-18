@@ -1037,94 +1037,61 @@ option_index = st.selectbox(
     key="options_index"
 )
 
-if st.button(
-    f"Load {option_index} Expiries",
-    use_container_width=True
-):
-    if not token:
-        st.warning("Enter your Upstox token first.")
-    else:
-        try:
-            expiry_dates = options_engine.fetch_option_expiries(token, option_index)
-            expiry_list = [expiry.isoformat() for expiry in expiry_dates]
-            st.session_state[f"option_expiries_{option_index}"] = expiry_list
-            if expiry_list:
-                st.success(f"{len(expiry_list)} valid upcoming expiries loaded.")
-            else:
-                st.warning("No upcoming expiries found.")
-        except Exception as ex:
-            show_error(f"Expiry error: {ex}")
+# Fetch for the currently selected options index automatically. The engine
+# caches results and rate-limits requests; no manual fetch button is required.
+if token:
+    auto_fetch_supporting_engines()
 
 expiry_list = st.session_state.get(f"option_expiries_{option_index}", [])
+if not expiry_list and token:
+    st.warning(
+        "Option expiries are not yet available. Check the automatic feed issue above; "
+        "the dashboard will retry on its next refresh."
+    )
 
 if expiry_list:
+    default_expiry = st.session_state.get(f"expiry_{option_index}", expiry_list[0])
+    if default_expiry not in expiry_list:
+        default_expiry = expiry_list[0]
     selected_expiry = st.selectbox(
         "Select Expiry",
         expiry_list,
+        index=expiry_list.index(default_expiry),
         key=f"expiry_{option_index}"
     )
 
-    if st.button("Fetch Option Chain", type="primary"):
-        if not token:
-            st.warning("Enter your Upstox token first.")
+    stored_chain = st.session_state.get("option_data", {}).get(option_index)
+    if isinstance(stored_chain, dict) and stored_chain.get("expiry") == selected_expiry:
+        option_df = stored_chain.get("data")
+        intelligence = stored_chain.get("intelligence", {})
+        if isinstance(option_df, pd.DataFrame) and not option_df.empty:
+            col1, col2, col3, col4 = st.columns(4)
+            with col1:
+                show_metric("Potential Support", intelligence.get("potential_support"))
+            with col2:
+                show_metric("Potential Resistance", intelligence.get("potential_resistance"))
+            with col3:
+                show_metric("Aggregate PCR", intelligence.get("aggregate_pcr"))
+            with col4:
+                show_metric("Maximum Pain", intelligence.get("max_pain"))
+            st.subheader("Complete Option Chain")
+            st.dataframe(option_df, use_container_width=True, hide_index=True)
+            st.caption(
+                "Automatically fetched from Upstox. Last successful fetch: "
+                + format_ist_timestamp(stored_chain.get("fetched_at"))
+            )
+            st.download_button(
+                "Download Option Chain CSV",
+                option_df.to_csv(index=False),
+                f"{option_index.replace(' ', '_')}_options.csv",
+                mime="text/csv"
+            )
         else:
-            try:
-                option_result = options_engine.fetch_complete_option_analysis(
-                    token, option_index, selected_expiry
-                )
-                verified_lot_size = options_engine.fetch_option_lot_size(
-                    token, option_index, selected_expiry
-                )
-                option_df = option_result["option_chain"].copy()
-                intelligence = option_result["intelligence"]
-
-                # Keep the display labels familiar while preserving the
-                # engine's canonical column names internally.
-                display_df = option_df.rename(columns={
-                    "strike": "Strike", "spot": "Spot",
-                    "CE_LTP": "CE LTP", "PE_LTP": "PE LTP",
-                    "CE_OI": "CE OI", "PE_OI": "PE OI",
-                    "CE_Change_OI": "CE Change OI", "PE_Change_OI": "PE Change OI",
-                    "CE_IV": "CE IV", "PE_IV": "PE IV",
-                    "CE_Delta": "CE Delta", "PE_Delta": "PE Delta",
-                })
-
-                col1, col2, col3, col4 = st.columns(4)
-                with col1:
-                    show_metric("Potential Support", intelligence.get("potential_support"))
-                with col2:
-                    show_metric("Potential Resistance", intelligence.get("potential_resistance"))
-                with col3:
-                    show_metric("Aggregate PCR", intelligence.get("aggregate_pcr"))
-                with col4:
-                    show_metric("Maximum Pain", intelligence.get("max_pain"))
-
-                st.subheader("Complete Option Chain")
-                st.dataframe(display_df, use_container_width=True, hide_index=True)
-                st.download_button(
-                    "Download Option Chain CSV",
-                    display_df.to_csv(index=False),
-                    f"{option_index.replace(' ', '_')}_options.csv",
-                    mime="text/csv"
-                )
-
-                st.session_state["option_data"][option_index] = {
-                    "data": display_df,
-                    "option_chain": option_df,
-                    "intelligence": intelligence,
-                    "expiry": selected_expiry,
-                    "lot_size": verified_lot_size,
-                    "fetched_at": pd.Timestamp.now(tz=IST).isoformat(),
-                }
-            except Exception as ex:
-                show_error(f"Option-chain error: {ex}")
+            st.warning("Option-chain data is cached but contains no displayable rows.")
+    else:
+        st.info("Waiting for the selected expiry's option chain to load automatically.")
 else:
-    st.info("Load the expiry dates to continue.")
-
-
-# =========================================================
-# 10. MARKET NEWS & GLOBAL EVENTS
-# =========================================================
+    st.info("Waiting for Upstox expiry data.")
 
 st.header("5. Market News & Global Events")
 st.caption("Publisher-attributed headlines from Google News RSS search. Headlines are not trading signals; verify the original source.")
