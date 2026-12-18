@@ -366,6 +366,141 @@ def get_latest(df, column):
 
     return safe_number(df.iloc[-1][column])
 # =========================================================
+# AUTOMATIC SUPPORTING-ENGINE REFRESH
+# =========================================================
+
+def _auto_due(key, seconds):
+    """Rate-limit automatic API calls independently of Streamlit reruns."""
+    last = st.session_state.setdefault("auto_engine_fetch_times", {}).get(key)
+    now = pd.Timestamp.now(tz=IST)
+    if last is None:
+        return True
+    try:
+        previous = pd.Timestamp(last)
+        if previous.tzinfo is None:
+            previous = previous.tz_localize(IST)
+        else:
+            previous = previous.tz_convert(IST)
+        return (now - previous).total_seconds() >= seconds
+    except Exception:
+        return True
+
+
+def _mark_auto_fetched(key):
+    st.session_state.setdefault("auto_engine_fetch_times", {})[key] = (
+        pd.Timestamp.now(tz=IST).isoformat()
+    )
+
+
+def auto_fetch_supporting_engines():
+    """Populate futures, options, FII/DII and news without manual fetch buttons."""
+    if not token:
+        return
+
+    if futures_engine is not None and _auto_due("futures", 60):
+        _mark_auto_fetched("futures")
+        for future_index in ["NIFTY 50", "BANK NIFTY"]:
+            try:
+                st.session_state["futures_data"][future_index] = (
+                    futures_engine.fetch_futures_analysis(
+                        token, future_index, interval=5, lookback_days=25
+                    )
+                )
+            except Exception as exc:
+                st.session_state.setdefault("auto_engine_errors", {})[
+                    "futures_" + future_index
+                ] = str(exc)
+
+    option_index_auto = st.session_state.get("options_index", index_name)
+    if options_engine is not None:
+        expiry_key = f"option_expiries_{option_index_auto}"
+        expiry_list_auto = st.session_state.get(expiry_key, [])
+        if not expiry_list_auto and _auto_due("expiries_" + option_index_auto, 300):
+            _mark_auto_fetched("expiries_" + option_index_auto)
+            try:
+                expiry_dates = options_engine.fetch_option_expiries(
+                    token, option_index_auto
+                )
+                expiry_list_auto = [value.isoformat() for value in expiry_dates]
+                st.session_state[expiry_key] = expiry_list_auto
+            except Exception as exc:
+                st.session_state.setdefault("auto_engine_errors", {})[
+                    "options_expiries"
+                ] = str(exc)
+
+        if expiry_list_auto and _auto_due("options_" + option_index_auto, 60):
+            selected_expiry_auto = st.session_state.get(
+                f"expiry_{option_index_auto}", expiry_list_auto[0]
+            )
+            if selected_expiry_auto not in expiry_list_auto:
+                selected_expiry_auto = expiry_list_auto[0]
+            _mark_auto_fetched("options_" + option_index_auto)
+            try:
+                option_result_auto = options_engine.fetch_complete_option_analysis(
+                    token, option_index_auto, selected_expiry_auto
+                )
+                verified_lot_auto = options_engine.fetch_option_lot_size(
+                    token, option_index_auto, selected_expiry_auto
+                )
+                option_frame_auto = option_result_auto["option_chain"].copy()
+                display_frame_auto = option_frame_auto.rename(columns={
+                    "strike": "Strike", "spot": "Spot",
+                    "CE_LTP": "CE LTP", "PE_LTP": "PE LTP",
+                    "CE_OI": "CE OI", "PE_OI": "PE OI",
+                    "CE_Change_OI": "CE Change OI", "PE_Change_OI": "PE Change OI",
+                    "CE_IV": "CE IV", "PE_IV": "PE IV",
+                    "CE_Delta": "CE Delta", "PE_Delta": "PE Delta",
+                })
+                st.session_state["option_data"][option_index_auto] = {
+                    "data": display_frame_auto,
+                    "option_chain": option_frame_auto,
+                    "intelligence": option_result_auto["intelligence"],
+                    "expiry": selected_expiry_auto,
+                    "lot_size": verified_lot_auto,
+                    "fetched_at": pd.Timestamp.now(tz=IST).isoformat(),
+                }
+                st.session_state.setdefault("auto_engine_errors", {}).pop(
+                    "options_chain", None
+                )
+            except Exception as exc:
+                st.session_state.setdefault("auto_engine_errors", {})[
+                    "options_chain"
+                ] = str(exc)
+
+    # Official FII/DII aggregates are daily publications, not live intraday flow.
+    today_key = pd.Timestamp.now(tz=IST).strftime("%Y-%m-%d")
+    if institutional_flow_engine is not None and st.session_state.get(
+        "institutional_flow_auto_date"
+    ) != today_key:
+        try:
+            st.session_state["institutional_flow_result"] = (
+                institutional_flow_engine.fetch_institutional_flows(
+                    token, lookback_days=30
+                )
+            )
+            st.session_state["institutional_flow_auto_date"] = today_key
+        except Exception as exc:
+            st.session_state.setdefault("auto_engine_errors", {})[
+                "institutional_flow"
+            ] = str(exc)
+
+    if news_engine is not None and _auto_due("news", 300):
+        _mark_auto_fetched("news")
+        try:
+            st.session_state["market_news_items"] = news_engine.fetch_market_news(
+                max_items=24
+            )
+            st.session_state["market_news_refreshed"] = pd.Timestamp.now(
+                tz=IST
+            ).strftime("%d %b %Y, %I:%M:%S %p IST")
+            st.session_state["market_news_fetch_attempted"] = True
+        except Exception as exc:
+            st.session_state.setdefault("auto_engine_errors", {})[
+                "news"
+            ] = str(exc)
+
+
+# =========================================================
 # AUTOMATIC INDEX DATA REFRESH
 # =========================================================
 
@@ -382,31 +517,47 @@ if "last_auto_refresh_count" not in st.session_state:
 if "initial_market_fetch_attempted" not in st.session_state:
     st.session_state["initial_market_fetch_attempted"] = {}
 
-# Load the latest available candles once on first visit, including after hours.
-# Recurring refresh remains restricted to scheduled market hours.
+# First load: populate all available engines, including outside market hours.
 if token and not st.session_state["initial_market_fetch_attempted"].get(index_name, False):
     st.session_state["initial_market_fetch_attempted"][index_name] = True
     cached_df = st.session_state["market_data"].get(index_name)
     if cached_df is None or cached_df.empty:
         get_data()
+    auto_fetch_supporting_engines()
 
 if market_session_open and token:
     auto_refresh_count = st_autorefresh(
-        interval=60_000,
+        interval=15_000,
         key=f"index_auto_refresh_{index_name}"
     )
 
     previous_count = st.session_state["last_auto_refresh_count"].get(index_name)
-    if previous_count is None:
-        # The initial fetch above already handled the first load.
+    if previous_count != auto_refresh_count:
         st.session_state["last_auto_refresh_count"][index_name] = auto_refresh_count
-    elif previous_count != auto_refresh_count:
-        st.session_state["last_auto_refresh_count"][index_name] = auto_refresh_count
-        get_data()
 
-    st.caption("Latest Upstox candles refresh every 60 seconds during scheduled market hours; this is not a tick-by-tick WebSocket feed.")
+        # Quote snapshots refresh more frequently than completed OHLC candles.
+        if _auto_due("quote_" + index_name, 15):
+            _mark_auto_fetched("quote_" + index_name)
+            try:
+                st.session_state.setdefault("market_quotes", {})[index_name] = (
+                    market_data.fetch_full_market_quote(
+                        token, INDEX_KEYS[index_name]
+                    )
+                )
+            except Exception as quote_error:
+                st.session_state.setdefault("auto_engine_errors", {})[
+                    "quote_" + index_name
+                ] = str(quote_error)
+
+        # Candles, futures and option-chain data refresh at a controlled cadence.
+        if _auto_due("candles_" + index_name, 60):
+            _mark_auto_fetched("candles_" + index_name)
+            get_data()
+        auto_fetch_supporting_engines()
+
+    st.caption("Upstox quote snapshots refresh about every 15 seconds; completed candles and derivative engines refresh about every 60 seconds. This is polling, not tick-by-tick WebSocket data.")
 else:
-    st.caption("Scheduled automatic refresh is paused outside market hours. The latest available candles are loaded once when the dashboard first opens.")
+    st.caption("Automatic refresh is paused outside scheduled market hours. On first load, the latest available data is fetched once.")
 
 # =========================================================
 # 6. MARKET OVERVIEW
