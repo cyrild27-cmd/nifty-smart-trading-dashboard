@@ -147,3 +147,38 @@ def test_empty_summary_and_csv_export():
     assert paper.export_paper_trades([]) is None
     payload = paper.export_paper_trades([make_long_trade()])
     assert payload.startswith(b"trade_id,")
+
+
+
+def test_performance_metrics_require_a_sample_and_report_expectancy():
+    win = paper.close_paper_trade(
+        paper.create_paper_trade("A", "OPTION", "LONG", 100, 10, 90, 130, brokerage_per_order=0),
+        120, brokerage_per_order=0,
+    )
+    loss = paper.close_paper_trade(
+        paper.create_paper_trade("B", "OPTION", "LONG", 100, 10, 90, 130, brokerage_per_order=0),
+        80, brokerage_per_order=0,
+    )
+    result = paper.calculate_performance_metrics([win, loss])
+    assert result["closed_trades"] == 2
+    assert result["sample_status"] == "INSUFFICIENT SAMPLE"
+    assert result["net_profit"] == 0
+    assert result["expectancy_per_trade"] == 0
+    assert result["profit_factor"] == 1.0
+    assert result["max_closed_trade_drawdown"] == 200.0
+    assert result["average_r_multiple"] == 0.0
+
+
+def test_performance_metrics_exclude_open_trades_and_detect_sample_checkpoint():
+    trades = []
+    for i in range(30):
+        opened = paper.create_paper_trade(
+            f"OPT-{i}", "OPTION", "LONG", 100, 10, 90, 130,
+            brokerage_per_order=0,
+        )
+        trades.append(paper.close_paper_trade(opened, 110, brokerage_per_order=0))
+    trades.append(make_long_trade())
+    result = paper.calculate_performance_metrics(trades)
+    assert result["closed_trades"] == 30
+    assert result["sample_status"] == "INITIAL SAMPLE REACHED — NOT VALIDATED"
+    assert result["win_rate"] == 100.0
