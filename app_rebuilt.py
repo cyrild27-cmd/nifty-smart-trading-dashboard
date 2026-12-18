@@ -1886,6 +1886,24 @@ st.header("10. Paper Trading")
 if paper_engine is not None and journal_engine is not None:
     try:
         journal_engine.initialize_database()
+        initial_capital = journal_engine.get_initial_capital(100000.0)
+        existing_account_trades = journal_engine.get_all_trades()
+        if not existing_account_trades:
+            st.caption("Virtual account setup — this balance is simulated only and never touches your bank or Upstox funds.")
+            capital_input = st.number_input(
+                "Starting Virtual Capital (₹)",
+                min_value=1000.0,
+                value=float(initial_capital),
+                step=5000.0,
+                key="paper_initial_capital_input"
+            )
+            if st.button("Save Virtual Starting Capital"):
+                initial_capital = journal_engine.set_initial_capital(capital_input)
+                st.success(f"Virtual starting capital set to ₹{initial_capital:,.2f}.")
+                st.rerun()
+        else:
+            st.metric("Virtual Starting Capital", f"₹{initial_capital:,.2f}")
+            st.caption("Starting capital is locked after the first paper trade to preserve the integrity of the performance record.")
 
         stored_option_for_form = st.session_state.get(
             "option_data", {}
@@ -2051,6 +2069,27 @@ if paper_engine is not None and journal_engine is not None:
             )
 
             gate_errors = []
+
+            # Capital guard: do not allow the simulated position to exceed
+            # uncommitted virtual cash after realised P&L and open positions.
+            account_trades = journal_engine.get_all_trades()
+            realised_pnl = sum(
+                float(t.get("net_pnl") or 0)
+                for t in account_trades
+                if str(t.get("status", "")).upper() == "CLOSED"
+            )
+            committed_capital = sum(
+                float(t.get("entry_price") or 0) * int(t.get("quantity") or 0)
+                for t in account_trades
+                if str(t.get("status", "")).upper() == "OPEN"
+            )
+            available_virtual_cash = initial_capital + realised_pnl - committed_capital
+            proposed_investment = float(paper_entry) * int(paper_qty)
+            if proposed_investment > available_virtual_cash:
+                gate_errors.append(
+                    f"Insufficient virtual cash. Required ₹{proposed_investment:,.2f}; "
+                    f"available ₹{max(0.0, available_virtual_cash):,.2f}."
+                )
 
             if not isinstance(stored_option, dict):
                 gate_errors.append("Fresh option-chain evidence is missing.")
@@ -2239,6 +2278,65 @@ if paper_engine is not None and journal_engine is not None:
                 st.rerun()
         saved_trades = journal_engine.get_all_trades()
         if saved_trades:
+            closed_account_trades = [
+                t for t in saved_trades
+                if str(t.get("status", "")).upper() == "CLOSED"
+            ]
+            open_account_trades = [
+                t for t in saved_trades
+                if str(t.get("status", "")).upper() == "OPEN"
+            ]
+            realised_account_pnl = sum(float(t.get("net_pnl") or 0) for t in closed_account_trades)
+            deployed_account_capital = sum(
+                float(t.get("entry_price") or 0) * int(t.get("quantity") or 0)
+                for t in open_account_trades
+            )
+            unrealised_account_pnl = 0.0
+            live_position_value = 0.0
+            mark_lookup = st.session_state.get("paper_trade_marks", {})
+            for open_trade in open_account_trades:
+                mark_record = mark_lookup.get(open_trade.get("trade_id"), {})
+                mark_record_data = mark_record.get("mark", {}) if isinstance(mark_record, dict) else {}
+                unrealised_account_pnl += float(mark_record_data.get("unrealized_net_pnl") or 0)
+                live_position_value += float(mark_record.get("ltp") or 0) * int(open_trade.get("quantity") or 0) if isinstance(mark_record, dict) else 0.0
+            available_account_cash = initial_capital + realised_account_pnl - deployed_account_capital
+            total_account_pnl = realised_account_pnl + unrealised_account_pnl
+            account_equity = available_account_cash + live_position_value
+            st.subheader("Virtual Account — Live Performance")
+            acc1, acc2, acc3, acc4 = st.columns(4)
+            acc1.metric("Available Virtual Cash", f"₹{available_account_cash:,.2f}")
+            acc2.metric("Open Investment", f"₹{deployed_account_capital:,.2f}")
+            acc3.metric("Realised + Unrealised P&L", f"₹{total_account_pnl:,.2f}")
+            acc4.metric("Estimated Account Equity", f"₹{account_equity:,.2f}")
+            st.caption(
+                f"Starting capital ₹{initial_capital:,.2f} | "
+                f"Realised P&L ₹{realised_account_pnl:,.2f} | "
+                f"Open-position P&L ₹{unrealised_account_pnl:,.2f}. "
+                "Open-position values update when Upstox returns an option quote."
+            )
+            if open_account_trades:
+                open_rows = []
+                for open_trade in open_account_trades:
+                    mark_record = mark_lookup.get(open_trade.get("trade_id"), {})
+                    mark_data = mark_record.get("mark", {}) if isinstance(mark_record, dict) else {}
+                    open_rows.append({
+                        "Trade": open_trade.get("trade_id"),
+                        "Contract": open_trade.get("symbol"),
+                        "Entry": open_trade.get("entry_price"),
+                        "LTP": mark_record.get("ltp") if isinstance(mark_record, dict) else None,
+                        "Stop Loss": open_trade.get("stop_loss"),
+                        "Target": open_trade.get("target_price"),
+                        "Quantity": open_trade.get("quantity"),
+                        "Unrealised P&L": mark_data.get("unrealized_net_pnl"),
+                        "Quote Time": mark_record.get("fetched_at") if isinstance(mark_record, dict) else None,
+                    })
+                st.subheader("Open Paper Positions")
+                st.dataframe(pd.DataFrame(open_rows), use_container_width=True, hide_index=True)
+                st.caption("Stop-loss and target are monitored against the latest available Upstox option quote. Polling can miss fast gaps; this is a simulation, not a guaranteed protective order.")
+            if st.session_state.get("paper_auto_exits"):
+                st.subheader("Automatic Simulated Exits")
+                st.dataframe(pd.DataFrame(st.session_state["paper_auto_exits"][-10:]), use_container_width=True, hide_index=True)
+            st.subheader("Paper Trade History")
             st.dataframe(pd.DataFrame(saved_trades), use_container_width=True, hide_index=True)
             open_trades = [t for t in saved_trades if str(t.get("status", "")).upper() == "OPEN"]
             if open_trades:
