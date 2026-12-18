@@ -517,9 +517,10 @@ def auto_monitor_open_paper_trades():
             continue
         try:
             quote = market_data.fetch_full_market_quote(token, instrument_key)
-            ltp = safe_number(quote.get("last_price"))
+            # A long option is liquidated at the bid, not at the last traded price.
+            ltp = safe_number(quote.get("bid_price"))
             if ltp is None or ltp <= 0:
-                raise RuntimeError("Upstox did not return a valid option LTP.")
+                raise RuntimeError("Fresh option best-bid quote unavailable; live P&L and stop/target checks paused.")
             provider_stamp = quote.get("timestamp")
             if provider_stamp is None:
                 raise RuntimeError("Exchange quote timestamp missing; stop/target monitoring paused.")
@@ -2084,6 +2085,45 @@ if paper_engine is not None and journal_engine is not None:
 
             gate_errors = []
 
+            # Revalidate the selected contract using a fresh exchange quote at order submission.
+            # Buy simulation assumes the best ask; long-option liquidation marks use the best bid.
+            entry_quote = None
+            entry_provider_time = None
+            if paper_symbol:
+                try:
+                    entry_quote = market_data.fetch_full_market_quote(token, paper_symbol)
+                    if entry_quote.get("instrument_key") != paper_symbol:
+                        raise RuntimeError("Quote instrument does not match the selected option contract.")
+                    provider_stamp = entry_quote.get("timestamp")
+                    if provider_stamp is None:
+                        raise RuntimeError("Exchange timestamp missing; simulated entry blocked.")
+                    if isinstance(provider_stamp, (int, float)):
+                        stamp_unit = "ms" if float(provider_stamp) > 1e11 else "s"
+                        entry_provider_time = pd.to_datetime(provider_stamp, unit=stamp_unit, utc=True)
+                    else:
+                        entry_provider_time = pd.to_datetime(provider_stamp, utc=True, errors="coerce")
+                    if pd.isna(entry_provider_time):
+                        raise RuntimeError("Exchange timestamp is invalid; simulated entry blocked.")
+                    entry_provider_time = entry_provider_time.tz_convert(IST)
+                    entry_age = (pd.Timestamp.now(tz=IST) - entry_provider_time).total_seconds()
+                    if entry_age < -10 or entry_age > 90:
+                        raise RuntimeError(f"Exchange quote is stale ({entry_age:.0f}s old); simulated entry blocked.")
+                    live_bid = safe_number(entry_quote.get("bid_price"))
+                    live_ask = safe_number(entry_quote.get("ask_price"))
+                    if live_bid is None or live_ask is None or live_bid <= 0 or live_ask < live_bid:
+                        raise RuntimeError("A valid two-sided best bid/ask is required for simulated entry.")
+                    spread_fraction = (live_ask - live_bid) / ((live_ask + live_bid) / 2)
+                    if spread_fraction > 0.10:
+                        raise RuntimeError("Live bid/ask spread exceeds the 10% execution-quality limit.")
+                    # Simulated buy fills at ask. Stop and target are recalculated from that verified fill.
+                    paper_entry = float(live_ask)
+                    paper_stop = round(paper_entry * 0.75, 2)
+                    paper_target = round(paper_entry + (paper_entry - paper_stop) * 3.5, 2)
+                except Exception as quote_error:
+                    gate_errors.append(f"Fresh executable quote check failed: {quote_error}")
+            else:
+                gate_errors.append("No verified option contract is selected.")
+
             # Capital guard: do not allow the simulated position to exceed
             # uncommitted virtual cash after realised P&L and open positions.
             account_trades = journal_engine.get_all_trades()
@@ -2366,12 +2406,34 @@ if paper_engine is not None and journal_engine is not None:
                     })
                 st.subheader("Open Paper Positions")
                 st.dataframe(pd.DataFrame(open_rows), use_container_width=True, hide_index=True)
-                st.caption("Stop-loss and target are monitored against the latest available Upstox option quote. Polling can miss fast gaps; this is a simulation, not a guaranteed protective order.")
+                st.caption("Long-option P&L and simulated exits use the latest verified best bid as an estimated liquidation price. Polling can miss fast gaps; this is a simulation, not a guaranteed protective order.")
             if st.session_state.get("paper_auto_exits"):
                 st.subheader("Automatic Simulated Exits")
                 st.dataframe(pd.DataFrame(st.session_state["paper_auto_exits"][-10:]), use_container_width=True, hide_index=True)
             st.subheader("Paper Trade History")
             st.dataframe(pd.DataFrame(saved_trades), use_container_width=True, hide_index=True)
+
+            performance = paper_engine.calculate_performance_metrics(saved_trades)
+            st.subheader("Recorded Strategy Performance")
+            st.metric("Closed-trade sample", f"{performance['closed_trades']} / {performance['stronger_sample']}")
+            st.caption(
+                f"{performance['sample_status']}. A 30-trade sample is an initial checkpoint; "
+                "100 closed trades is a larger review sample, not proof of profitability. "
+                "Keep the same documented setup rules and include all outcomes."
+            )
+            perf1, perf2, perf3, perf4 = st.columns(4)
+            perf1.metric("Win Rate", f"{performance['win_rate']:.1f}%")
+            perf2.metric("Expectancy / Trade", f"₹{performance['expectancy_per_trade']:,.2f}")
+            pf_value = performance["profit_factor"]
+            perf3.metric("Profit Factor", f"{pf_value:.2f}" if pf_value is not None else "No losses yet")
+            perf4.metric("Max Closed-Trade Drawdown", f"₹{performance['max_closed_trade_drawdown']:,.2f}")
+            st.caption(
+                f"Net recorded P&L: ₹{performance['net_profit']:,.2f} | "
+                f"Average R: {performance['average_r_multiple'] if performance['average_r_multiple'] is not None else 'unavailable'} | "
+                f"Gross profit: ₹{performance['gross_profit']:,.2f} | "
+                f"Gross loss: ₹{performance['gross_loss']:,.2f}. "
+                "These are historical simulated outcomes; fees, slippage, gaps and quote polling can materially change results."
+            )
             open_trades = [t for t in saved_trades if str(t.get("status", "")).upper() == "OPEN"]
             if open_trades:
                 trade_ids = [t["trade_id"] for t in open_trades]
