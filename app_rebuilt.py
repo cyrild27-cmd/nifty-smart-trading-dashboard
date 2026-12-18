@@ -563,6 +563,13 @@ else:
 # 6. MARKET OVERVIEW
 # =========================================================
 
+auto_engine_errors = st.session_state.get("auto_engine_errors", {})
+if auto_engine_errors:
+    with st.expander("Automatic data-feed issues", expanded=True):
+        st.warning("One or more automatic sources did not refresh successfully. Failed sources are not treated as current.")
+        for source_name, source_error in auto_engine_errors.items():
+            st.write(f"**{source_name}:** {source_error}")
+
 st.header("1. Market Overview")
 
 if st.button(
