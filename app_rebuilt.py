@@ -1084,7 +1084,7 @@ else:
         else:
             st.info("No FII / DII records were returned for the selected lookback.")
     else:
-        st.info("Select Fetch Daily FII / DII Activity to load the latest published figures.")
+        st.info("Waiting for the automatic daily FII / DII feed. These are published daily aggregates, not live intraday flows.")
 
 
 # =========================================================
@@ -2301,6 +2301,11 @@ if paper_engine is not None and journal_engine is not None:
                 if str(t.get("status", "")).upper() == "OPEN"
             ]
             realised_account_pnl = sum(float(t.get("net_pnl") or 0) for t in closed_account_trades)
+            winning_account_trades = sum(1 for t in closed_account_trades if float(t.get("net_pnl") or 0) > 0)
+            paper_strike_rate = (
+                winning_account_trades / len(closed_account_trades) * 100
+                if closed_account_trades else 0.0
+            )
             deployed_account_capital = sum(
                 float(t.get("entry_price") or 0) * int(t.get("quantity") or 0)
                 for t in open_account_trades
@@ -2333,6 +2338,8 @@ if paper_engine is not None and journal_engine is not None:
                 f"₹{account_equity:,.2f}" if unmarked_positions == 0 else "Awaiting live quotes"
             )
             st.caption(
+                f"Closed trades: {len(closed_account_trades)} | Winning: {winning_account_trades} | "
+                f"Strike rate: {paper_strike_rate:.1f}% | "
                 f"Starting capital ₹{initial_capital:,.2f} | "
                 f"Realised P&L ₹{realised_account_pnl:,.2f} | "
                 + (
