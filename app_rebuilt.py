@@ -2314,6 +2314,18 @@ if paper_engine is not None and journal_engine is not None:
                     st.write("- " + error)
 
             else:
+                # Persist the actual quote assumptions with the trade for later audit.
+                quote_audit_note = (
+                    f"ENTRY_EXECUTION=SIMULATED_AT_ASK; "
+                    f"bid={entry_quote.get('bid_price')}; "
+                    f"ask={entry_quote.get('ask_price')}; "
+                    f"spread_pct={((float(entry_quote.get('ask_price')) - float(entry_quote.get('bid_price'))) / ((float(entry_quote.get('ask_price')) + float(entry_quote.get('bid_price'))) / 2) * 100):.2f}; "
+                    f"exchange_time={entry_provider_time.isoformat()}; "
+                    f"source={entry_quote.get('source')}"
+                )
+                paper_notes = " | ".join(
+                    part for part in [str(paper_notes).strip(), quote_audit_note] if part
+                )
                 trade = paper_engine.create_paper_trade(
                     symbol=paper_symbol,
                     instrument_type="OPTION",
