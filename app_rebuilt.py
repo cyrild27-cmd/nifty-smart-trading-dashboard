@@ -501,7 +501,7 @@ def auto_fetch_supporting_engines():
 
 
 def auto_monitor_open_paper_trades():
-    """Mark option positions and simulate stop/target exits from live quotes."""
+    """Mark option positions and simulate stop/target exits from fresh exchange quotes."""
     if not token or paper_engine is None or journal_engine is None:
         return
     try:
@@ -520,16 +520,29 @@ def auto_monitor_open_paper_trades():
             ltp = safe_number(quote.get("last_price"))
             if ltp is None or ltp <= 0:
                 raise RuntimeError("Upstox did not return a valid option LTP.")
+            provider_stamp = quote.get("timestamp")
+            if provider_stamp is None:
+                raise RuntimeError("Exchange quote timestamp missing; stop/target monitoring paused.")
+            if isinstance(provider_stamp, (int, float)):
+                stamp_unit = "ms" if float(provider_stamp) > 1e11 else "s"
+                provider_time = pd.to_datetime(provider_stamp, unit=stamp_unit, utc=True)
+            else:
+                provider_time = pd.to_datetime(provider_stamp, utc=True, errors="coerce")
+            if pd.isna(provider_time):
+                raise RuntimeError("Exchange quote timestamp could not be verified.")
+            provider_time = provider_time.tz_convert(IST)
+            quote_age = (pd.Timestamp.now(tz=IST) - provider_time).total_seconds()
+            if quote_age < -10 or quote_age > 90:
+                raise RuntimeError(f"Exchange quote is stale ({quote_age:.0f}s old); stop/target monitoring paused.")
             marks[trade["trade_id"]] = {
                 "ltp": ltp,
                 "fetched_at": quote.get("fetched_at_ist"),
+                "provider_timestamp": provider_time.isoformat(),
                 "mark": paper_engine.mark_to_market(trade, ltp),
             }
             exit_status = paper_engine.check_trade_exit(trade, ltp)
             if exit_status in ("STOP_LOSS_HIT", "TARGET_HIT"):
-                closed = paper_engine.close_paper_trade(
-                    trade, ltp, exit_reason=exit_status
-                )
+                closed = paper_engine.close_paper_trade(trade, ltp, exit_reason=exit_status)
                 journal_engine.save_trade(closed)
                 marks.pop(trade["trade_id"], None)
                 st.session_state.setdefault("paper_auto_exits", []).append({
@@ -570,7 +583,8 @@ if token and not st.session_state["initial_market_fetch_attempted"].get(index_na
     if cached_df is None or cached_df.empty:
         get_data()
     auto_fetch_supporting_engines()
-    auto_monitor_open_paper_trades()
+    if market_session_open:
+        auto_monitor_open_paper_trades()
 
 if market_session_open and token:
     auto_refresh_count = st_autorefresh(
