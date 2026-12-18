@@ -32,6 +32,22 @@ def get_headers(token):
     }
 
 
+def _parse_expiry_date(value):
+    """Parse Upstox expiry values supplied as ISO dates or epoch milliseconds."""
+    if value is None or value == "":
+        return None
+    try:
+        if isinstance(value, (int, float)) or str(value).strip().isdigit():
+            parsed = pd.to_datetime(int(value), unit="ms", utc=True, errors="coerce")
+        else:
+            parsed = pd.to_datetime(value, errors="coerce")
+        if pd.isna(parsed):
+            return None
+        return parsed.date()
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def fetch_option_expiries(token, index_name):
 
     if index_name not in INDEX_KEYS:
@@ -61,22 +77,72 @@ def fetch_option_expiries(token, index_name):
 
     for contract in contracts:
 
-        expiry = pd.to_datetime(
-            contract.get("expiry"),
-            errors="coerce"
-        )
-
-        if pd.isna(expiry):
-            continue
-
-        if expiry.date() >= today:
-            expiries.add(expiry.date())
+        expiry_date = _parse_expiry_date(contract.get("expiry"))
+        if expiry_date is not None and expiry_date >= today:
+            expiries.add(expiry_date)
 
     if not expiries:
         raise RuntimeError("No valid option expiry found.")
 
     return sorted(expiries)
+def fetch_option_lot_size(token, index_name, expiry_date):
+    """
+    Fetch the verified lot size for the selected index and expiry.
+    Fail closed if contracts are missing or lot sizes conflict.
+    """
 
+    if index_name not in INDEX_KEYS:
+        raise ValueError("Invalid index selected.")
+
+    response = requests.get(
+        OPTION_CONTRACT_URL,
+        headers=get_headers(token),
+        params={
+            "instrument_key": INDEX_KEYS[index_name]
+        },
+        timeout=30
+    )
+
+    response.raise_for_status()
+    result = response.json()
+
+    if result.get("status") != "success":
+        raise RuntimeError("Unable to fetch option contract lot size.")
+
+    requested_expiry = _parse_expiry_date(expiry_date)
+    if requested_expiry is None:
+        raise ValueError("Invalid option expiry date.")
+
+    lot_sizes = set()
+
+    for contract in result.get("data", []):
+        contract_expiry = _parse_expiry_date(
+            contract.get("expiry")
+        )
+
+        if contract_expiry != requested_expiry:
+            continue
+
+        try:
+            lot_size = int(contract.get("lot_size"))
+        except (TypeError, ValueError):
+            continue
+
+        if lot_size > 0:
+            lot_sizes.add(lot_size)
+
+    if not lot_sizes:
+        raise RuntimeError(
+            "Verified lot size unavailable for selected expiry."
+        )
+
+    if len(lot_sizes) != 1:
+        raise RuntimeError(
+            "Conflicting contract lot sizes found."
+            "Paper-trade risk approval is blocked."
+        )
+
+    return lot_sizes.pop()
 
 def fetch_option_chain(token, index_name, expiry_date):
 
@@ -180,21 +246,21 @@ def analyse_option_chain(rows):
             row.get("put_options")
         )
 
-        call_oi = call.get("oi") or 0
-        put_oi = put.get("oi") or 0
+        call_oi = call.get("oi")
+        put_oi = put.get("oi")
 
         call_prev = call.get("prev_oi")
         put_prev = put.get("prev_oi")
 
         call_change = (
             call_oi - call_prev
-            if call_prev is not None
+            if call_oi is not None and call_prev is not None
             else None
         )
 
         put_change = (
             put_oi - put_prev
-            if put_prev is not None
+            if put_oi is not None and put_prev is not None
             else None
         )
 
@@ -209,6 +275,8 @@ def analyse_option_chain(rows):
             ),
 
             "expiry": row.get("expiry"),
+            "CE_Instrument_Key": call.get("instrument_key"),
+            "PE_Instrument_Key": put.get("instrument_key"),
 
             "PCR": safe_number(row.get("pcr")),
 
@@ -285,43 +353,64 @@ def calculate_option_intelligence(df):
 
     df = df.copy()
 
-    total_ce_oi = df["CE_OI"].fillna(0).sum()
+    ce_oi_values = pd.to_numeric(df["CE_OI"], errors="coerce")
+    pe_oi_values = pd.to_numeric(df["PE_OI"], errors="coerce")
+    # Negative OI is invalid; missing OI must not be silently treated as zero.
+    ce_oi_values = ce_oi_values.where(ce_oi_values >= 0)
+    pe_oi_values = pe_oi_values.where(pe_oi_values >= 0)
+    ce_oi_complete = bool(ce_oi_values.notna().all())
+    pe_oi_complete = bool(pe_oi_values.notna().all())
+    total_ce_oi = ce_oi_values.sum(min_count=len(df))
+    total_pe_oi = pe_oi_values.sum(min_count=len(df))
 
-    total_pe_oi = df["PE_OI"].fillna(0).sum()
-
-    if total_ce_oi > 0:
-        aggregate_pcr = total_pe_oi / total_ce_oi
+    if (
+        ce_oi_complete and pe_oi_complete
+        and pd.notna(total_ce_oi) and total_ce_oi > 0
+    ):
+        aggregate_pcr = float(total_pe_oi / total_ce_oi)
     else:
         aggregate_pcr = None
 
-    # Potential resistance: highest Call OI
-    ce_index = df["CE_OI"].fillna(0).idxmax()
+    # A zero or entirely missing OI column is not evidence of a level.
+    ce_oi = ce_oi_values
+    pe_oi = pe_oi_values
 
-    resistance = df.loc[ce_index, "strike"]
+    ce_valid = df.loc[ce_oi.notna() & (ce_oi > 0), ["strike"]].copy()
+    pe_valid = df.loc[pe_oi.notna() & (pe_oi > 0), ["strike"]].copy()
+    ce_valid["oi"] = ce_oi.loc[ce_valid.index]
+    pe_valid["oi"] = pe_oi.loc[pe_valid.index]
 
-    # Potential support: highest Put OI
-    pe_index = df["PE_OI"].fillna(0).idxmax()
-
-    support = df.loc[pe_index, "strike"]
+    resistance = (
+        float(ce_valid.loc[ce_valid["oi"].idxmax(), "strike"])
+        if not ce_valid.empty else None
+    )
+    support = (
+        float(pe_valid.loc[pe_valid["oi"].idxmax(), "strike"])
+        if not pe_valid.empty else None
+    )
 
     # Maximum Pain calculation
     strikes = df["strike"].tolist()
 
     max_pain = None
 
-    if total_ce_oi + total_pe_oi > 0:
+    if (
+        ce_oi_complete and pe_oi_complete
+        and pd.notna(total_ce_oi) and pd.notna(total_pe_oi)
+        and (total_ce_oi + total_pe_oi) > 0
+    ):
 
         payout_values = []
 
         for settlement in strikes:
 
             call_payout = (
-                df["CE_OI"].fillna(0)
+                ce_oi_values.fillna(0)
                 * (settlement - df["strike"]).clip(lower=0)
             ).sum()
 
             put_payout = (
-                df["PE_OI"].fillna(0)
+                pe_oi_values.fillna(0)
                 * (df["strike"] - settlement).clip(lower=0)
             ).sum()
 
@@ -335,15 +424,19 @@ def calculate_option_intelligence(df):
 
     return {
 
-        "total_ce_oi": float(total_ce_oi),
+        "total_ce_oi": float(total_ce_oi) if pd.notna(total_ce_oi) else None,
 
-        "total_pe_oi": float(total_pe_oi),
+        "total_pe_oi": float(total_pe_oi) if pd.notna(total_pe_oi) else None,
+
+        "ce_oi_complete": ce_oi_complete,
+
+        "pe_oi_complete": pe_oi_complete,
 
         "aggregate_pcr": aggregate_pcr,
 
-        "potential_support": float(support),
+        "potential_support": support,
 
-        "potential_resistance": float(resistance),
+        "potential_resistance": resistance,
 
         "max_pain": (
             float(max_pain)

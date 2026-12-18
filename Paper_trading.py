@@ -1,3 +1,4 @@
+import math
 import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -20,7 +21,7 @@ def safe_float(value):
     try:
         number = float(value)
 
-        if pd.isna(number):
+        if not math.isfinite(number):
             return None
 
         return number
@@ -422,3 +423,79 @@ def export_paper_trades(trades):
         return None
 
     return df.to_csv(index=False).encode("utf-8")
+
+
+
+# =========================================
+# 9. CLOSED-TRADE PERFORMANCE / SAMPLE QUALITY
+# =========================================
+
+def calculate_performance_metrics(trades, minimum_sample=30, stronger_sample=100):
+    """Summarise closed outcomes; sample thresholds are research checkpoints, not proof of edge."""
+    records = [
+        trade for trade in (trades or [])
+        if isinstance(trade, dict) and str(trade.get("status", "")).upper() == "CLOSED"
+    ]
+    # Journal retrieval is newest-first; performance/drawdown must be chronological.
+    records.sort(
+        key=lambda trade: str(
+            trade.get("exit_time") or trade.get("entry_time") or ""
+        )
+    )
+    outcomes = []
+    for trade in records:
+        try:
+            pnl = float(trade.get("net_pnl", 0) or 0)
+            entry = float(trade.get("entry_price", 0) or 0)
+            stop = float(trade.get("stop_loss", 0) or 0)
+            qty = int(trade.get("quantity", 0) or 0)
+            risk = abs(entry - stop) * qty
+            if math.isfinite(pnl):
+                outcomes.append({"pnl": pnl, "risk": risk if risk > 0 else None})
+        except (TypeError, ValueError, OverflowError):
+            continue
+
+    count = len(outcomes)
+    wins = [row["pnl"] for row in outcomes if row["pnl"] > 0]
+    losses = [row["pnl"] for row in outcomes if row["pnl"] < 0]
+    net_values = [row["pnl"] for row in outcomes]
+    gross_profit = sum(wins)
+    gross_loss = abs(sum(losses))
+    expectancy = sum(net_values) / count if count else 0.0
+
+    equity_curve = 0.0
+    peak = 0.0
+    max_drawdown = 0.0
+    for value in net_values:
+        equity_curve += value
+        peak = max(peak, equity_curve)
+        max_drawdown = max(max_drawdown, peak - equity_curve)
+
+    r_values = [
+        row["pnl"] / row["risk"]
+        for row in outcomes if row["risk"] and row["risk"] > 0
+    ]
+    if count >= stronger_sample:
+        sample_status = "LARGER SAMPLE — REVIEW REQUIRED"
+    elif count >= minimum_sample:
+        sample_status = "INITIAL SAMPLE REACHED — NOT VALIDATED"
+    else:
+        sample_status = "INSUFFICIENT SAMPLE"
+
+    return {
+        "closed_trades": count,
+        "minimum_sample": int(minimum_sample),
+        "stronger_sample": int(stronger_sample),
+        "sample_status": sample_status,
+        "win_rate": round(len(wins) / count * 100, 2) if count else 0.0,
+        "net_profit": round(sum(net_values), 2),
+        "expectancy_per_trade": round(expectancy, 2),
+        "profit_factor": round(gross_profit / gross_loss, 3) if gross_loss > 0 else (None if gross_profit > 0 else 0.0),
+        "gross_profit": round(gross_profit, 2),
+        "gross_loss": round(gross_loss, 2),
+        "max_closed_trade_drawdown": round(max_drawdown, 2),
+        "average_r_multiple": round(sum(r_values) / len(r_values), 3) if r_values else None,
+        "positive_trades": len(wins),
+        "negative_trades": len(losses),
+        "breakeven_trades": count - len(wins) - len(losses),
+    }
