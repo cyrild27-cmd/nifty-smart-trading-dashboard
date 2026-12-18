@@ -2293,12 +2293,16 @@ if paper_engine is not None and journal_engine is not None:
             )
             unrealised_account_pnl = 0.0
             live_position_value = 0.0
+            unmarked_positions = 0
             mark_lookup = st.session_state.get("paper_trade_marks", {})
             for open_trade in open_account_trades:
                 mark_record = mark_lookup.get(open_trade.get("trade_id"), {})
                 mark_record_data = mark_record.get("mark", {}) if isinstance(mark_record, dict) else {}
+                if not isinstance(mark_record, dict) or not mark_record.get("ltp"):
+                    unmarked_positions += 1
+                    continue
                 unrealised_account_pnl += float(mark_record_data.get("unrealized_net_pnl") or 0)
-                live_position_value += float(mark_record.get("ltp") or 0) * int(open_trade.get("quantity") or 0) if isinstance(mark_record, dict) else 0.0
+                live_position_value += float(mark_record.get("ltp") or 0) * int(open_trade.get("quantity") or 0)
             available_account_cash = initial_capital + realised_account_pnl - deployed_account_capital
             total_account_pnl = realised_account_pnl + unrealised_account_pnl
             account_equity = available_account_cash + live_position_value
@@ -2306,13 +2310,22 @@ if paper_engine is not None and journal_engine is not None:
             acc1, acc2, acc3, acc4 = st.columns(4)
             acc1.metric("Available Virtual Cash", f"₹{available_account_cash:,.2f}")
             acc2.metric("Open Investment", f"₹{deployed_account_capital:,.2f}")
-            acc3.metric("Realised + Unrealised P&L", f"₹{total_account_pnl:,.2f}")
-            acc4.metric("Estimated Account Equity", f"₹{account_equity:,.2f}")
+            acc3.metric(
+                "Realised + Unrealised P&L",
+                f"₹{total_account_pnl:,.2f}" if unmarked_positions == 0 else "Partially unavailable"
+            )
+            acc4.metric(
+                "Estimated Account Equity",
+                f"₹{account_equity:,.2f}" if unmarked_positions == 0 else "Awaiting live quotes"
+            )
             st.caption(
                 f"Starting capital ₹{initial_capital:,.2f} | "
                 f"Realised P&L ₹{realised_account_pnl:,.2f} | "
-                f"Open-position P&L ₹{unrealised_account_pnl:,.2f}. "
-                "Open-position values update when Upstox returns an option quote."
+                + (
+                    f"Open-position P&L ₹{unrealised_account_pnl:,.2f}."
+                    if unmarked_positions == 0 else
+                    f"{unmarked_positions} open position(s) have no current quote; total P&L/equity is withheld rather than guessed."
+                )
             )
             if open_account_trades:
                 open_rows = []
@@ -2353,7 +2366,13 @@ if paper_engine is not None and journal_engine is not None:
             if csv_data:
                 st.download_button("Download Trade Journal CSV", csv_data, "paper_trade_journal.csv", mime="text/csv")
         else:
-            st.info("No paper trades recorded yet.")
+            st.subheader("Virtual Account — Live Performance")
+            acc1, acc2, acc3, acc4 = st.columns(4)
+            acc1.metric("Available Virtual Cash", f"₹{initial_capital:,.2f}")
+            acc2.metric("Open Investment", "₹0.00")
+            acc3.metric("Realised + Unrealised P&L", "₹0.00")
+            acc4.metric("Estimated Account Equity", f"₹{initial_capital:,.2f}")
+            st.info("No paper trades recorded yet. The virtual account is ready for a safety-approved practice trade.")
     except Exception as ex:
         st.warning(f"Paper-trading / journal operation unavailable: {ex}")
 else:
