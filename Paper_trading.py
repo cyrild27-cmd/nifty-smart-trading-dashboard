@@ -436,6 +436,12 @@ def calculate_performance_metrics(trades, minimum_sample=30, stronger_sample=100
         trade for trade in (trades or [])
         if isinstance(trade, dict) and str(trade.get("status", "")).upper() == "CLOSED"
     ]
+    # Journal retrieval is newest-first; performance/drawdown must be chronological.
+    records.sort(
+        key=lambda trade: str(
+            trade.get("exit_time") or trade.get("entry_time") or ""
+        )
+    )
     outcomes = []
     for trade in records:
         try:
