@@ -694,6 +694,18 @@ if df is not None and not df.empty:
                     title=f"{index_name} — {chart_title_interval}",
                     max_candles=candle_count
                 )
+                # Show the most recent independent Upstox quote on the chart.
+                # This is a quote marker, not a fabricated candle or candle close.
+                live_quote = st.session_state.get("market_quotes", {}).get(index_name, {})
+                live_ltp = safe_number(live_quote.get("last_price")) if isinstance(live_quote, dict) else None
+                if live_ltp is not None and live_ltp > 0:
+                    fig.add_hline(
+                        y=live_ltp,
+                        line_dash="dot",
+                        line_width=2,
+                        annotation_text=f"UPSTOX LTP {live_ltp:,.2f}",
+                        annotation_position="top right"
+                    )
                 if using_one_minute and intraday_signal_engine is not None:
                     intraday_result = intraday_signal_engine.analyse_intraday(chart_df)
                     signal_frame = intraday_result.get("frame", pd.DataFrame())
@@ -748,8 +760,12 @@ if df is not None and not df.empty:
                     use_container_width=True,
                     config={"responsive": True, "displaylogo": False, "scrollZoom": True}
                 )
+                quote_time = live_quote.get("fetched_at_ist") if isinstance(live_quote, dict) else None
+                if quote_time:
+                    st.caption(f"Independent Upstox quote fetched: {format_ist_timestamp(quote_time)}")
                 st.caption(
-                    "Upstox OHLC candles refreshed by polling; not a tick-by-tick WebSocket stream. "
+                    "Upstox OHLC candles refreshed by polling; the dotted line is the latest quote snapshot, not a completed candle. "
+                    "This is not a tick-by-tick WebSocket stream. "
                     f"Chart check: {chart_check['valid_rows']} valid candles; "
                     f"{chart_check['nonzero_bodies']} have visible open-close movement."
                 )
@@ -2320,7 +2336,7 @@ if performance_engine is not None and journal_engine is not None:
         metrics = performance_engine.calculate_performance(all_journal_trades)
         p1, p2, p3, p4 = st.columns(4)
         p1.metric("Closed Trades", metrics.get("total_trades", 0))
-        p2.metric("Win Rate", f"{metrics.get('win_rate', 0):.1f}%")
+        p2.metric("Strike Rate (Win Rate)", f"{metrics.get('win_rate', 0):.1f}%")
         p3.metric("Net Profit", f"₹{metrics.get('net_profit', 0):,.2f}")
         p4.metric("Profit Factor", f"{metrics.get('profit_factor', 0):.2f}")
     except Exception as ex:
