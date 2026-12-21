@@ -39,7 +39,7 @@ def test_doji_candles_are_reported_without_changing_prices():
     assert (chart_df["open"] == chart_df["close"]).all()
 
 
-def test_signal_labels_are_anchored_to_exact_candles_and_staggered():
+def test_signal_labels_are_drawn_at_exact_candle_coordinates():
     from chart_engine import add_candle_signal_labels
     import plotly.graph_objects as go
 
@@ -51,11 +51,13 @@ def test_signal_labels_are_anchored_to_exact_candles_and_staggered():
     ]
     add_candle_signal_labels(fig, events)
 
-    assert len(fig.layout.annotations) == 3
-    assert [item.x for item in fig.layout.annotations] == [4, 5, 6]
-    assert [item.y for item in fig.layout.annotations] == [24990, 25020, 24985]
-    assert len({item.ay for item in fig.layout.annotations}) == 3
-    assert all(item.showarrow for item in fig.layout.annotations)
+    assert len(fig.data) == 1
+    trace = fig.data[0]
+    assert list(trace.x) == [4, 5, 6]
+    assert list(trace.y) == [24990, 25020, 24985]
+    assert list(trace.text) == ["BUY PE", "BUY CE", "FAILED DOWN"]
+    assert list(trace.textposition) == ["bottom center", "top center", "bottom center"]
+    assert trace.mode == "markers+text"
 
 
 def test_signal_label_limit_keeps_latest_events_only():
@@ -69,4 +71,4 @@ def test_signal_label_limit_keeps_latest_events_only():
     ]
     add_candle_signal_labels(fig, events, max_labels=4)
 
-    assert [item.x for item in fig.layout.annotations] == [5, 6, 7, 8]
+    assert list(fig.data[0].x) == [5, 6, 7, 8]
