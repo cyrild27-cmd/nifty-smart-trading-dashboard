@@ -8,10 +8,10 @@ import pandas as pd
 
 
 def _signal_direction(signal):
-    """Only active watch labels carry direction; failed moves are neutral."""
-    if signal == "WATCH BUY PE":
+    """Early watch and breakout candidates carry direction; failed moves do not."""
+    if signal in {"PREPARE PE", "WATCH BUY PE"}:
         return "BEARISH"
-    if signal == "WATCH BUY CE":
+    if signal in {"PREPARE CE", "WATCH BUY CE"}:
         return "BULLISH"
     return "NEUTRAL"
 
@@ -40,34 +40,48 @@ def analyse_intraday(df, volume_lookback=20, breakout_lookback=10):
     work["prior_high"] = work["high"].shift(1).rolling(breakout_lookback).max()
     work["volume_avg"] = work["volume"].shift(1).rolling(volume_lookback).mean()
     work["volume_ratio"] = work["volume"] / work["volume_avg"].replace(0, np.nan)
+    work["atr14"] = (work["high"] - work["low"]).rolling(14).mean()
     work["early_signal"] = "WAIT"
     work["fake_breakout"] = False
     work["signal_reason"] = ""
 
-    # Candidate breakouts require a close beyond the previous range and EMA
-    # alignment. Volume is an extra confirmation only when supplied.
-    for i in range(1, len(work) - 1):
+    # Two-stage alerts: PREPARE is proximity + momentum before a range break;
+    # WATCH BUY is a completed close beyond the range. Missing index volume is
+    # never treated as confirmation and does not block a clearly labelled watch.
+    for i in range(max(2, breakout_lookback), len(work) - 1):
         row = work.iloc[i]
-        prev = work.iloc[i - 1]
         if pd.isna(row["prior_low"]) or pd.isna(row["prior_high"]):
             continue
-        vol_ok = pd.isna(row["volume_ratio"]) or row["volume_ratio"] >= 1.5
-        bearish = (row["close"] < row["prior_low"] and
-                   row["close"] < row["ema9"] < row["ema20"])
-        bullish = (row["close"] > row["prior_high"] and
-                   row["close"] > row["ema9"] > row["ema20"])
-        if bearish and vol_ok:
-            work.at[i, "early_signal"] = "WATCH BUY PE"
-            work.at[i, "signal_reason"] = "Support-range breakdown with bearish EMA alignment."
-        elif bullish and vol_ok:
+        atr = row["atr14"]
+        if pd.isna(atr) or atr <= 0:
+            atr = row["high"] - row["low"]
+        if pd.isna(atr) or atr <= 0:
+            continue
+        ema_rising = row["ema9"] > work["ema9"].iloc[i - 2]
+        ema_falling = row["ema9"] < work["ema9"].iloc[i - 2]
+        bullish_alignment = row["ema9"] > row["ema20"] and ema_rising
+        bearish_alignment = row["ema9"] < row["ema20"] and ema_falling
+        near_resistance = 0 <= row["prior_high"] - row["close"] <= 0.35 * atr
+        near_support = 0 <= row["close"] - row["prior_low"] <= 0.35 * atr
+
+        if row["close"] > row["prior_high"] and bullish_alignment:
             work.at[i, "early_signal"] = "WATCH BUY CE"
-            work.at[i, "signal_reason"] = "Resistance-range breakout with bullish EMA alignment."
+            work.at[i, "signal_reason"] = "Completed resistance breakout with bullish EMA momentum."
+        elif row["close"] < row["prior_low"] and bearish_alignment:
+            work.at[i, "early_signal"] = "WATCH BUY PE"
+            work.at[i, "signal_reason"] = "Completed support breakdown with bearish EMA momentum."
+        elif near_resistance and bullish_alignment:
+            work.at[i, "early_signal"] = "PREPARE CE"
+            work.at[i, "signal_reason"] = "Price is approaching prior resistance with bullish EMA momentum; breakout not yet confirmed."
+        elif near_support and bearish_alignment:
+            work.at[i, "early_signal"] = "PREPARE PE"
+            work.at[i, "signal_reason"] = "Price is approaching prior support with bearish EMA momentum; breakdown not yet confirmed."
 
     # A breakout that closes back inside its broken range within the next
     # three completed candles is marked as a failed-breakout warning.
     for i in range(len(work) - 4, 0, -1):
         signal = work.at[i, "early_signal"]
-        if signal == "WATCH BUY PE":
+        if signal in {"WATCH BUY PE", "PREPARE PE"}:
             # Exclude the final row: Upstox may still be building that candle.
             # A forming candle must not invalidate a breakout before it closes.
             rebound = work.iloc[i + 1:min(i + 4, len(work) - 1)]
@@ -90,7 +104,7 @@ def analyse_intraday(df, volume_lookback=20, breakout_lookback=10):
         "direction": direction,
         "signal": signal,
         "reason": str(completed["signal_reason"] or
-                      "No qualifying range break with EMA alignment on the last completed candle."),
+                      "No pre-break proximity or confirmed range break on the last completed candle."),
         "last_completed_time": completed["time"],
         "volume_ratio": (float(completed["volume_ratio"])
                          if pd.notna(completed["volume_ratio"]) else None),
