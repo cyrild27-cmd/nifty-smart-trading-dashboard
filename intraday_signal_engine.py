@@ -81,7 +81,7 @@ def analyse_intraday(df, volume_lookback=20, breakout_lookback=10):
     # three completed candles is marked as a failed-breakout warning.
     for i in range(len(work) - 4, 0, -1):
         signal = work.at[i, "early_signal"]
-        if signal in {"WATCH BUY PE", "PREPARE PE"}:
+        if signal == "WATCH BUY PE":
             # Exclude the final row: Upstox may still be building that candle.
             # A forming candle must not invalidate a breakout before it closes.
             rebound = work.iloc[i + 1:min(i + 4, len(work) - 1)]
