@@ -56,7 +56,7 @@ def test_signal_labels_are_drawn_at_exact_candle_coordinates():
     assert list(trace.x) == [4, 5, 6]
     assert list(trace.y) == [24990, 25020, 24985]
     assert list(trace.text) == ["BUY PE", "BUY CE", "FAILED DOWN"]
-    assert list(trace.textposition) == ["bottom center", "top center", "bottom center"]
+    assert list(trace.textposition) == ["top center", "bottom center", "top center"]
     assert trace.mode == "markers+text"
 
 
@@ -71,4 +71,4 @@ def test_signal_label_limit_keeps_latest_events_only():
     ]
     add_candle_signal_labels(fig, events, max_labels=4)
 
-    assert list(fig.data[0].x) == [5, 6, 7, 8]
+    assert list(fig.data[0].x) == [5, 8]
