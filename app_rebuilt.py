@@ -816,7 +816,7 @@ if df is not None and not df.empty:
                                 previous_signal = signal_name
 
                             if event_rows:
-                                chart_engine.add_candle_signal_labels(fig, event_rows, max_labels=6)
+                                chart_engine.add_candle_signal_labels(fig, event_rows, max_labels=3)
                     if intraday_result.get("signal") == "PREPARE PE":
                         st.warning("EARLY WARNING: bearish momentum is approaching support — prepare to watch PE; breakdown is not confirmed.")
                     elif intraday_result.get("signal") == "PREPARE CE":
