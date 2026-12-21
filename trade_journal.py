@@ -98,6 +98,67 @@ def initialize_database():
 
 
 # =========================================
+# PAPER ACCOUNT CAPITAL
+# =========================================
+
+def get_initial_capital(default=100000.0):
+    """Return the persistent virtual starting balance, creating it once."""
+    initialize_database()
+    with get_connection() as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS paper_account (
+                account_id INTEGER PRIMARY KEY CHECK (account_id = 1),
+                initial_capital REAL NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        row = connection.execute(
+            "SELECT initial_capital FROM paper_account WHERE account_id = 1"
+        ).fetchone()
+        if row is None:
+            value = float(default)
+            if value <= 0:
+                raise ValueError("Initial virtual capital must be positive.")
+            connection.execute(
+                "INSERT INTO paper_account (account_id, initial_capital, updated_at) VALUES (1, ?, ?)",
+                (value, datetime.now(IST).isoformat())
+            )
+            connection.commit()
+            return value
+        return float(row["initial_capital"])
+
+
+def set_initial_capital(amount):
+    """Set the virtual starting balance only before the first trade."""
+    value = float(amount)
+    if value <= 0:
+        raise ValueError("Initial virtual capital must be positive.")
+    initialize_database()
+    with get_connection() as connection:
+        existing = connection.execute(
+            "SELECT COUNT(*) AS n FROM paper_trades"
+        ).fetchone()["n"]
+        if int(existing) > 0:
+            raise ValueError("Starting capital is locked after the first paper trade.")
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS paper_account (
+                account_id INTEGER PRIMARY KEY CHECK (account_id = 1),
+                initial_capital REAL NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        connection.execute("""
+            INSERT INTO paper_account (account_id, initial_capital, updated_at)
+            VALUES (1, ?, ?)
+            ON CONFLICT(account_id) DO UPDATE SET
+                initial_capital=excluded.initial_capital,
+                updated_at=excluded.updated_at
+        """, (value, datetime.now(IST).isoformat()))
+        connection.commit()
+    return value
+
+
+# =========================================
 # 2. SAVE A PAPER TRADE
 # =========================================
 

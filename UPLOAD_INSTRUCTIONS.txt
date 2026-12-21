@@ -1,0 +1,22 @@
+NIFTY SMART TRADING DASHBOARD — COMPLETE REPAIRED BUILD
+
+Deployment target: existing GitHub repository, branch `repaired-build`.
+Streamlit entry point: `app_rebuilt.py`.
+Supported Python runtime: 3.11 (runtime.txt).
+
+For a complete release, commit the COMPLETE contents of this project folder to the
+repaired-build branch, preserving the directory structure, including:
+- app_rebuilt.py and all engine modules
+- requirements.txt and runtime.txt
+- tests and audit documentation
+- .devcontainer configuration (if using Codespaces)
+
+Do not deploy from `main` during this repair programme. Do not delete or overwrite
+`app.py`; it is retained for reference/rollback. Do not upload access tokens or
+other secrets. Streamlit Cloud must be configured to use branch `repaired-build`
+and main file path `app_rebuilt.py`.
+
+After deployment, verify the app starts, the System integrity panel shows all
+essential modules loaded, and live data is checked only with the user's own
+locally entered Upstox token. Passing offline tests does not prove live API or
+market-data correctness.

@@ -1,3 +1,4 @@
+import math
 import pandas as pd
 
 
@@ -8,10 +9,10 @@ import pandas as pd
 def safe_float(value):
     try:
         number = float(value)
-        if pd.isna(number):
+        if not math.isfinite(number):
             return None
         return number
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -22,19 +23,21 @@ def get_latest_technical_data(df):
     return df.iloc[-1]
 
 
+
 def evaluate_technical(df):
     """
     Evaluates technical indicators.
 
-    Positive score = bullish evidence
-    Negative score = bearish evidence
+    Technical availability requires at least two independent
+    evidence groups: trend, momentum, and price confirmation.
     """
 
     result = {
         "score": 0,
         "available": False,
         "reasons": [],
-        "warnings": []
+        "warnings": [],
+        "evidence_groups": []
     }
 
     latest = get_latest_technical_data(df)
@@ -44,8 +47,6 @@ def evaluate_technical(df):
             "Technical candle data unavailable."
         )
         return result
-
-    result["available"] = True
 
     close = safe_float(latest.get("close"))
     ema9 = safe_float(latest.get("ema9"))
@@ -59,115 +60,110 @@ def evaluate_technical(df):
     supertrend = safe_float(latest.get("supertrend"))
 
     score = 0
+    trend_available = False
+    momentum_available = False
+    confirmation_available = False
 
-    # EMA structure
+    # EMA structure: trend evidence
     if all(x is not None for x in [close, ema9, ema20, ema50]):
+        trend_available = True
 
         if close > ema9 > ema20 > ema50:
             score += 2
-            result["reasons"].append(
-                "Bullish EMA alignment."
-            )
+            result["reasons"].append("Bullish EMA alignment.")
 
         elif close < ema9 < ema20 < ema50:
             score -= 2
-            result["reasons"].append(
-                "Bearish EMA alignment."
-            )
+            result["reasons"].append("Bearish EMA alignment.")
 
         else:
-            result["reasons"].append(
-                "EMA alignment is mixed."
-            )
+            result["reasons"].append("EMA alignment is mixed.")
 
     # Long-term trend
     if close is not None and ema200 is not None:
+        trend_available = True
 
         if close > ema200:
             score += 1
-            result["reasons"].append(
-                "Price is above EMA 200."
-            )
-
+            result["reasons"].append("Price is above EMA 200.")
         else:
             score -= 1
-            result["reasons"].append(
-                "Price is below EMA 200."
-            )
+            result["reasons"].append("Price is below EMA 200.")
 
-    # RSI
-    if rsi is not None:
+    # RSI: momentum evidence
+    if rsi is not None and 0 <= rsi <= 100:
+        momentum_available = True
 
         if 50 < rsi < 70:
             score += 1
-            result["reasons"].append(
-                "RSI supports bullish momentum."
-            )
+            result["reasons"].append("RSI supports bullish momentum.")
 
         elif 30 < rsi < 50:
             score -= 1
-            result["reasons"].append(
-                "RSI indicates weak momentum."
-            )
+            result["reasons"].append("RSI indicates weak momentum.")
 
         elif rsi >= 70:
-            result["warnings"].append(
-                "RSI is overbought."
-            )
+            result["warnings"].append("RSI is overbought.")
 
         elif rsi <= 30:
-            result["warnings"].append(
-                "RSI is oversold."
-            )
+            result["warnings"].append("RSI is oversold.")
 
-    # MACD
+    # MACD: momentum evidence
     if macd is not None and macd_signal is not None:
+        momentum_available = True
 
         if macd > macd_signal:
             score += 1
-            result["reasons"].append(
-                "MACD is above its signal line."
-            )
-
+            result["reasons"].append("MACD is above its signal line.")
         else:
             score -= 1
-            result["reasons"].append(
-                "MACD is below its signal line."
-            )
+            result["reasons"].append("MACD is below its signal line.")
 
-    # VWAP
+    # VWAP: price confirmation
     if close is not None and vwap is not None:
+        confirmation_available = True
 
         if close > vwap:
             score += 1
-            result["reasons"].append(
-                "Price is above VWAP."
-            )
-
+            result["reasons"].append("Price is above VWAP.")
         else:
             score -= 1
-            result["reasons"].append(
-                "Price is below VWAP."
-            )
+            result["reasons"].append("Price is below VWAP.")
 
-    # Supertrend
+    # Supertrend: price confirmation
     if close is not None and supertrend is not None:
+        confirmation_available = True
 
         if close > supertrend:
             score += 1
-            result["reasons"].append(
-                "Supertrend is bullish."
-            )
-
+            result["reasons"].append("Supertrend is bullish.")
         else:
             score -= 1
-            result["reasons"].append(
-                "Supertrend is bearish."
-            )
+            result["reasons"].append("Supertrend is bearish.")
 
+    if trend_available:
+        result["evidence_groups"].append("trend")
+
+    if momentum_available:
+        result["evidence_groups"].append("momentum")
+
+    if confirmation_available:
+        result["evidence_groups"].append("price_confirmation")
+
+    # Require at least two independent evidence groups.
+    if len(result["evidence_groups"]) < 2:
+        result["warnings"].append(
+            "Insufficient technical evidence. "
+            "At least two independent evidence groups are required."
+        )
+        return result
+
+    result["available"] = True
     result["score"] = score
 
     return result
+
+
 
 
 # -----------------------------------------
@@ -175,65 +171,40 @@ def evaluate_technical(df):
 # -----------------------------------------
 
 def evaluate_futures(futures_result):
-
-    result = {
-        "score": 0,
-        "available": False,
-        "reasons": [],
-        "warnings": []
-    }
-
-    if not futures_result:
-        result["warnings"].append(
-            "Futures data unavailable."
-        )
+    result = {"score": 0, "available": False, "reasons": [], "warnings": []}
+    if not futures_result or not isinstance(futures_result, dict):
+        result["warnings"].append("Futures data unavailable.")
         return result
 
-    # Support either a nested analysis dictionary
-    # or a direct analysis dictionary.
-    data = futures_result.get(
-        "analysis",
-        futures_result
-    )
-
+    # The futures engine currently returns its analysis dictionary directly.
+    # Also accept wrapped forms for compatibility with older app versions.
+    data = futures_result.get("analysis", futures_result.get("intelligence", futures_result))
     if not isinstance(data, dict):
-        result["warnings"].append(
-            "Invalid futures analysis format."
-        )
+        result["warnings"].append("Invalid futures analysis format.")
         return result
 
-    signal = str(
-        data.get("market_signal", "")
-    ).upper()
+    signal = str(data.get("market_signal") or data.get("signal") or "").upper().strip()
+    if not signal:
+        price_change = safe_float(data.get("price_change"))
+        oi_change = safe_float(data.get("oi_change"))
+        if price_change is not None and oi_change is not None:
+            if oi_change > 0 and price_change > 0: signal = "LONG BUILD-UP"
+            elif oi_change > 0 and price_change < 0: signal = "SHORT BUILD-UP"
+            elif oi_change < 0 and price_change > 0: signal = "SHORT COVERING"
+            elif oi_change < 0 and price_change < 0: signal = "LONG UNWINDING"
+            else: signal = "NEUTRAL"
 
-    score_map = {
-        "LONG BUILD-UP": 2,
-        "SHORT COVERING": 1,
-        "SHORT BUILD-UP": -2,
-        "LONG UNWINDING": -1
-    }
-
+    score_map = {"LONG BUILD-UP": 2, "SHORT COVERING": 1,
+                 "SHORT BUILD-UP": -2, "LONG UNWINDING": -1}
     if signal in score_map:
-
         result["score"] = score_map[signal]
         result["available"] = True
-
-        result["reasons"].append(
-            "Futures signal: " + signal
-        )
-
+        result["reasons"].append("Futures signal: " + signal)
     elif signal == "NEUTRAL":
-
         result["available"] = True
-        result["reasons"].append(
-            "Futures positioning is neutral."
-        )
-
+        result["reasons"].append("Futures positioning is neutral.")
     else:
-        result["warnings"].append(
-            "Futures positioning signal unavailable."
-        )
-
+        result["warnings"].append("Futures positioning signal unavailable; check futures data and OI.")
     return result
 
 
@@ -242,78 +213,74 @@ def evaluate_futures(futures_result):
 # -----------------------------------------
 
 def evaluate_options(options_result):
-
-    result = {
-        "score": 0,
-        "available": False,
-        "reasons": [],
-        "warnings": []
-    }
-
-    if not options_result:
-        result["warnings"].append(
-            "Options data unavailable."
-        )
+    result = {"score": 0, "available": False, "reasons": [], "warnings": []}
+    if not options_result or not isinstance(options_result, dict):
+        result["warnings"].append("Options data unavailable.")
         return result
 
-    intelligence = options_result.get(
-        "intelligence",
-        {}
-    )
-
+    intelligence = options_result.get("intelligence", {})
     if not isinstance(intelligence, dict):
-        result["warnings"].append(
-            "Invalid options intelligence format."
-        )
-        return result
+        intelligence = {}
+    pcr = safe_float(intelligence.get("aggregate_pcr", options_result.get("aggregate_pcr")))
 
-    pcr = safe_float(
-        intelligence.get("aggregate_pcr")
-    )
+        # Support the option-chain dataframe format stored by app_rebuilt.py.
+    chain = options_result.get("data", options_result.get("option_chain"))
+    if pcr is None and isinstance(chain, pd.DataFrame) and not chain.empty:
+        ce_col = next((c for c in ["CE OI", "CE_OI"] if c in chain.columns), None)
+        pe_col = next((c for c in ["PE OI", "PE_OI"] if c in chain.columns), None)
 
+        if not ce_col or not pe_col:
+            result["warnings"].append(
+                "Both call and put OI columns are required for PCR."
+            )
+            return result
+
+        ce = pd.to_numeric(chain[ce_col], errors="coerce")
+        pe = pd.to_numeric(chain[pe_col], errors="coerce")
+
+        if ce.isna().any() or pe.isna().any() or (ce < 0).any() or (pe < 0).any():
+            result["warnings"].append(
+                "Option OI is incomplete or invalid; PCR withheld."
+            )
+            return result
+
+        total_ce = ce.sum()
+        total_pe = pe.sum()
+
+        if total_ce <= 0:
+            result["warnings"].append(
+                "Call OI total is zero; PCR unavailable."
+            )
+            return result
+
+        pcr = float(total_pe / total_ce)
     if pcr is None:
-        result["warnings"].append(
-            "Aggregate PCR unavailable."
-        )
+        result["warnings"].append("Aggregate PCR unavailable; option-chain data not yet loaded or invalid.")
         return result
 
     result["available"] = True
-
     if pcr >= 1.20:
-        result["score"] += 2
-        result["reasons"].append(
-            "High aggregate PCR: bullish positioning evidence."
-        )
-
+        result["score"] = 2
+        result["reasons"].append("High aggregate PCR: bullish positioning evidence.")
     elif pcr >= 1.00:
-        result["score"] += 1
-        result["reasons"].append(
-            "Aggregate PCR shows mild bullish positioning."
-        )
-
+        result["score"] = 1
+        result["reasons"].append("Aggregate PCR shows mild bullish positioning.")
     elif pcr <= 0.80:
-        result["score"] -= 2
-        result["reasons"].append(
-            "Low aggregate PCR: bearish positioning evidence."
-        )
-
+        result["score"] = -2
+        result["reasons"].append("Low aggregate PCR: bearish positioning evidence.")
     elif pcr < 1.00:
-        result["score"] -= 1
-        result["reasons"].append(
-            "Aggregate PCR shows mild bearish positioning."
-        )
-
+        result["score"] = -1
+        result["reasons"].append("Aggregate PCR shows mild bearish positioning.")
     else:
-        result["reasons"].append(
-            "Aggregate PCR is neutral."
-        )
-
+        result["reasons"].append("Aggregate PCR is neutral.")
+    result["aggregate_pcr"] = pcr
     return result
 
 
 # -----------------------------------------
 # DATA FRESHNESS CHECK
 # -----------------------------------------
+
 
 def check_data_freshness(df, max_age_minutes=20):
 
@@ -347,17 +314,36 @@ def check_data_freshness(df, max_age_minutes=20):
             now - latest_time
         ).total_seconds() / 60
 
-        # Do not flag future timestamps as stale.
         if age_minutes < -2:
-            return False, "Candle timestamp is unexpectedly in the future."
-
-        if age_minutes > max_age_minutes:
             return False, (
-                f"Technical data is stale "
-                f"({age_minutes:.0f} minutes old)."
+                "Candle timestamp is unexpectedly in the future."
             )
 
-        return True, "Technical data is recent."
+        # Normal NSE trading session: Monday to Friday,
+        # 09:15 to 15:30 IST.
+        current_minutes = now.hour * 60 + now.minute
+        session_open = (
+            now.weekday() < 5
+            and 555 <= current_minutes <= 930
+        )
+
+        # During market hours, require recent candles.
+        if session_open:
+            if age_minutes > max_age_minutes:
+                return False, (
+                    f"Technical data is stale "
+                    f"({age_minutes:.0f} minutes old)."
+                )
+
+            return True, "Technical data is recent."
+
+        # Outside normal trading hours, allow historical
+        # candles for review, without calling them live.
+        return True, (
+            "Market is outside normal trading hours. "
+            "Historical data is permitted for review, "
+            "not treated as live market data."
+        )
 
     except Exception:
         return False, "Unable to verify data freshness."
@@ -371,7 +357,7 @@ def generate_signal(
     technical_df,
     futures_result=None,
     options_result=None,
-    risk_ok=True,
+    risk_ok=False,
     max_data_age_minutes=20
 ):
 

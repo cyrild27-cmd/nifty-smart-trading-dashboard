@@ -5,7 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from market_data import fetch_candle_data
-
+from timestamp_utils import to_ist_series
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -82,21 +82,27 @@ def find_nearest_futures_contract(token, index_name):
         if not expiry_value:
             continue
 
-        expiry = pd.to_datetime(
-            expiry_value,
-            errors="coerce"
-        )
+        # Upstox instrument masters may encode expiry as Unix milliseconds.
+        # Parsing a millisecond epoch as pandas' default nanoseconds silently
+        # produces a date in 1970 and can corrupt nearest-contract selection.
+        try:
+            if isinstance(expiry_value, (int, float)) or str(expiry_value).isdigit():
+                expiry_date = pd.to_datetime(
+                    int(expiry_value), unit="ms", utc=True, errors="coerce"
+                ).date()
+            else:
+                parsed_expiry = pd.to_datetime(expiry_value, errors="coerce")
+                expiry_date = None if pd.isna(parsed_expiry) else parsed_expiry.date()
+        except (TypeError, ValueError, OverflowError):
+            expiry_date = None
 
-        if pd.isna(expiry):
-            continue
-
-        if expiry.date() < today:
+        if expiry_date is None or expiry_date < today:
             continue
 
         if not contract.get("instrument_key"):
             continue
 
-        contract["expiry_date"] = expiry.date()
+        contract["expiry_date"] = expiry_date
 
         valid_contracts.append(contract)
 
@@ -166,10 +172,9 @@ def analyse_futures_candles(df):
                 f"Missing futures column: {col}"
             )
 
-    df["time"] = pd.to_datetime(
-        df["time"],
-        errors="coerce"
-    )
+    # Normalize exchange timestamps consistently.
+    # Naive timestamps are interpreted as IST; aware timestamps are converted to IST.
+    df["time"] = to_ist_series(df["time"], index=df.index)
 
     for col in [
         "high",
@@ -197,10 +202,12 @@ def analyse_futures_candles(df):
     latest = df.iloc[-1]
     previous = df.iloc[-2]
 
-    # Price change
-    price_change = (
-        latest["close"] - previous["close"]
-    )
+    # Price change between the latest and previous available futures candles.
+    price_change = latest["close"] - previous["close"]
+    if pd.notna(previous["close"]) and previous["close"] != 0:
+        price_change_percent = (price_change / previous["close"]) * 100
+    else:
+        price_change_percent = None
 
     # Open Interest change
     latest_oi = latest["oi"]
@@ -224,9 +231,10 @@ def analyse_futures_candles(df):
 
     # Volume
     latest_volume = latest["volume"]
-
     if pd.isna(latest_volume):
-        latest_volume = 0
+        latest_volume = None
+    else:
+        latest_volume = float(latest_volume)
 
     # VWAP calculation for latest trading session
     df["trading_date"] = df["time"].dt.date
@@ -237,9 +245,7 @@ def analyse_futures_candles(df):
         df["trading_date"] == latest_date
     ].copy()
 
-    session["volume"] = (
-        session["volume"].fillna(0).clip(lower=0)
-    )
+    session["volume"] = pd.to_numeric(session["volume"], errors="coerce")
 
     typical_price = (
         session["high"]
@@ -247,16 +253,16 @@ def analyse_futures_candles(df):
         + session["close"]
     ) / 3
 
-    total_volume = session["volume"].sum()
-
-    if total_volume > 0:
-
-        vwap = (
-            typical_price * session["volume"]
-        ).sum() / total_volume
-
-    else:
+    # Missing volume must not be silently converted to zero: that would
+    # understate traded volume and produce a misleading VWAP.
+    if session["volume"].isna().any() or (session["volume"] < 0).any():
         vwap = None
+    else:
+        total_volume = session["volume"].sum()
+        if total_volume > 0:
+            vwap = float((typical_price * session["volume"]).sum() / total_volume)
+        else:
+            vwap = None
 
     # Position classification
     market_signal = classify_futures_position(
@@ -280,7 +286,12 @@ def analyse_futures_candles(df):
     return {
         "price": float(latest["close"]),
         "price_change": float(price_change),
-        "volume": float(latest_volume),
+        "price_change_percent": (
+            float(price_change_percent)
+            if price_change_percent is not None and pd.notna(price_change_percent)
+            else None
+        ),
+        "volume": float(latest_volume) if latest_volume is not None else None,
         "oi": (
             float(latest_oi)
             if pd.notna(latest_oi)
