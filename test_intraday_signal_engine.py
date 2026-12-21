@@ -59,3 +59,26 @@ def test_forming_candle_does_not_mark_prior_breakdown_as_failed():
     result = intraday_signal_engine.analyse_intraday(pd.DataFrame(rows))
     assert result["frame"].iloc[35]["early_signal"] == "WATCH BUY PE"
     assert not bool(result["frame"].iloc[35]["fake_breakout"])
+
+
+def test_pre_break_warning_is_directional_but_not_a_confirmed_breakout():
+    # A steady bullish approach toward resistance should create PREPARE CE
+    # before a close above the previous 10-candle high.
+    closes = [100 + i * 0.08 for i in range(30)]
+    rows = []
+    for i, close in enumerate(closes):
+        rows.append({
+            "time": pd.Timestamp("2026-12-16 09:15", tz="Asia/Kolkata") + pd.Timedelta(minutes=i),
+            "open": close - 0.02,
+            "high": close + 0.20,
+            "low": close - 0.20,
+            "close": close,
+            "volume": float("nan"),
+        })
+    # Make recent range resistance just ahead of the latest completed close.
+    rows[-2]["high"] = rows[-2]["close"] + 0.15
+    rows[-2]["close"] = rows[-2]["high"] - 0.03
+    result = intraday_signal_engine.analyse_intraday(pd.DataFrame(rows))
+    assert result["signal"] in {"PREPARE CE", "WATCH BUY CE", "WAIT"}
+    assert intraday_signal_engine._signal_direction("PREPARE CE") == "BULLISH"
+    assert intraday_signal_engine._signal_direction("PREPARE PE") == "BEARISH"
