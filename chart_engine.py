@@ -84,43 +84,43 @@ def prepare_chart_data(df, max_candles=80):
 
 
 def add_candle_signal_labels(fig, events, max_labels=12):
-    """Add readable labels whose arrow tips point to the exact signal candle.
-
-    Annotation boxes are staggered in pixel space, rather than moving their
-    candle coordinates, so labels remain attached to the correct OHLC bar.
-    """
+    """Draw signal text directly at its signal candle, without floating boxes."""
     if fig is None or not events:
         return fig
 
     selected = list(events)[-max(1, int(max_labels)):]
-    top_levels = [38, 70, 102, 134]
-    bottom_levels = [-38, -70, -102, -134]
-    for position, event in enumerate(selected):
-        side = "top" if event.get("side") == "top" else "bottom"
-        levels = top_levels if side == "top" else bottom_levels
-        level = levels[position % len(levels)]
-        fig.add_annotation(
-            x=int(event["x"]),
-            y=float(event["y"]),
-            xref="x",
-            yref="y",
-            text=str(event["label"]),
-            hovertext=str(event.get("hover", event["label"])),
-            showarrow=True,
-            arrowhead=2,
-            arrowsize=1,
-            arrowwidth=1,
-            ax=0,
-            ay=-level,
-            bgcolor="rgba(255,255,255,0.92)",
-            bordercolor="#008F5A" if side == "top" else "#C62828",
-            borderwidth=1,
-            borderpad=3,
-            font={"size": 10, "color": "#202124"},
-            align="center",
-        )
-    return fig
+    x_values = [int(event["x"]) for event in selected]
+    y_values = [float(event["y"]) for event in selected]
+    labels = [str(event["label"]) for event in selected]
+    positions = [
+        "top center" if event.get("side") == "top" else "bottom center"
+        for event in selected
+    ]
+    colors = [
+        "#008F5A" if event.get("side") == "top" else "#C62828"
+        for event in selected
+    ]
+    hover = [str(event.get("hover", event["label"])) for event in selected]
 
+    fig.add_trace(go.Scatter(
+        x=x_values,
+        y=y_values,
+        mode="markers+text",
+        name="Candle signal labels",
+        text=labels,
+        textposition=positions,
+        textfont={"size": 11, "color": colors},
+        hovertext=hover,
+        hovertemplate="%{hovertext}<extra></extra>",
+        marker={
+            "symbol": "circle",
+            "size": 8,
+            "color": colors,
+            "line": {"color": "white", "width": 1},
+        },
+        cliponaxis=False,
+    ))
+    return fig
 
 def build_candlestick_figure(df, title, max_candles=80):
     """Build a candlestick chart with evenly spaced bars and optional EMA overlays.
