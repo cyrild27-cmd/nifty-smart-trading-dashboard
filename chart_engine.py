@@ -83,18 +83,28 @@ def prepare_chart_data(df, max_candles=80):
     return valid, diagnostics
 
 
-def add_candle_signal_labels(fig, events, max_labels=12):
-    """Draw signal text directly at its signal candle, without floating boxes."""
+def add_candle_signal_labels(fig, events, max_labels=3):
+    """Show a small, staggered set of labels anchored to their signal candles."""
     if fig is None or not events:
         return fig
 
-    selected = list(events)[-max(1, int(max_labels)):]
+    # Keep only separated events so adjacent signals do not become unreadable.
+    selected = []
+    min_gap = 3
+    for event in reversed(list(events)):
+        if not selected or all(abs(int(event["x"]) - int(item["x"])) >= min_gap for item in selected):
+            selected.append(event)
+        if len(selected) >= max(1, int(max_labels)):
+            break
+    selected.reverse()
+
     x_values = [int(event["x"]) for event in selected]
     y_values = [float(event["y"]) for event in selected]
     labels = [str(event["label"]) for event in selected]
+    # Alternate label sides to prevent neighbouring labels from colliding.
     positions = [
-        "top center" if event.get("side") == "top" else "bottom center"
-        for event in selected
+        "top center" if i % 2 == 0 else "bottom center"
+        for i, _ in enumerate(selected)
     ]
     colors = [
         "#008F5A" if event.get("side") == "top" else "#C62828"
@@ -106,15 +116,15 @@ def add_candle_signal_labels(fig, events, max_labels=12):
         x=x_values,
         y=y_values,
         mode="markers+text",
-        name="Candle signal labels",
+        name="Early / candle signals",
         text=labels,
         textposition=positions,
-        textfont={"size": 11, "color": colors},
+        textfont={"size": 9, "color": colors},
         hovertext=hover,
         hovertemplate="%{hovertext}<extra></extra>",
         marker={
             "symbol": "circle",
-            "size": 8,
+            "size": 7,
             "color": colors,
             "line": {"color": "white", "width": 1},
         },
@@ -258,8 +268,6 @@ def build_candlestick_figure(df, title, max_candles=80):
                 hovertemplate="%{text}<extra></extra>",
                 marker={"symbol": "triangle-down", "size": 13, "color": "#C62828"},
             ))
-        if technical_events:
-            add_candle_signal_labels(fig, technical_events, max_labels=6)
 
     fig.update_layout(
         title={"text": title, "x": 0.02, "xanchor": "left"},
