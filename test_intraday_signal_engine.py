@@ -15,7 +15,8 @@ def _candles(n=40):
 def test_engine_returns_wait_or_candidate_without_crashing():
     result = intraday_signal_engine.analyse_intraday(_candles())
     assert result["status"] == "AVAILABLE"
-    assert result["signal"] in {"WAIT", "WATCH BUY PE", "WATCH BUY CE",
+    assert result["signal"] in {"WAIT", "PREPARE PE", "PREPARE CE",
+                                "WATCH BUY PE", "WATCH BUY CE",
                                 "FAILED BREAKDOWN", "FAILED BREAKOUT"}
 
 
@@ -31,6 +32,8 @@ def test_failed_breakout_is_not_a_directional_trade_signal():
     assert intraday_signal_engine._signal_direction("FAILED BREAKOUT") == "NEUTRAL"
     assert intraday_signal_engine._signal_direction("WATCH BUY PE") == "BEARISH"
     assert intraday_signal_engine._signal_direction("WATCH BUY CE") == "BULLISH"
+    assert intraday_signal_engine._signal_direction("PREPARE PE") == "BEARISH"
+    assert intraday_signal_engine._signal_direction("PREPARE CE") == "BULLISH"
 
 
 def test_forming_candle_does_not_mark_prior_breakdown_as_failed():
