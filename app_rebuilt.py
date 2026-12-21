@@ -10,7 +10,7 @@ except Exception:
     go = None
 from datetime import date
 from zoneinfo import ZoneInfo
-from timestamp_utils import format_ist_timestamp
+from timestamp_utils import format_ist_timestamp, to_ist_timestamp
 
 # =========================================================
 # 1. PAGE CONFIGURATION
@@ -764,19 +764,44 @@ if df is not None and not df.empty:
                     title=f"{index_name} — {chart_title_interval}",
                     max_candles=candle_count
                 )
-                # Show the most recent independent Upstox quote on the chart.
-                # This is a quote marker, not a fabricated candle or candle close.
+                # A quote snapshot may be recent while its last actual trade is old.
+                # Only plot LTP when last_trade_time itself is recent; otherwise it
+                # can stretch the y-axis and visually flatten all candle movement.
                 live_quote = st.session_state.get("market_quotes", {}).get(index_name, {})
                 live_ltp = safe_number(live_quote.get("last_price")) if isinstance(live_quote, dict) else None
-                if live_ltp is not None and live_ltp > 0:
+                quote_trade_time = to_ist_timestamp(live_quote.get("last_trade_time")) if isinstance(live_quote, dict) else pd.NaT
+                now_ist = pd.Timestamp.now(tz=IST)
+                quote_age_seconds = (
+                    (now_ist - quote_trade_time).total_seconds()
+                    if not pd.isna(quote_trade_time) else None
+                )
+                quote_is_fresh = (
+                    quote_age_seconds is not None
+                    and -10 <= quote_age_seconds <= 180
+                )
+                if live_ltp is not None and live_ltp > 0 and quote_is_fresh:
                     fig.add_hline(
                         y=live_ltp,
                         line_dash="dot",
                         line_width=2,
-                        annotation_text=f"UPSTOX LTP {live_ltp:,.2f}",
+                        annotation_text=f"FRESH UPSTOX LTP {live_ltp:,.2f}",
                         annotation_position="top right"
                     )
-                if using_one_minute and intraday_signal_engine is not None:
+                elif live_ltp is not None:
+                    st.warning(
+                        "Upstox last traded price is stale or its trade time is unavailable; "
+                        "the old quote line is hidden so it cannot distort the candle chart."
+                    )
+
+                one_minute_is_fresh = False
+                one_minute_age_seconds = None
+                if using_one_minute and not chart_df.empty:
+                    latest_candle_time = to_ist_timestamp(chart_df["time"].iloc[-1])
+                    if not pd.isna(latest_candle_time):
+                        one_minute_age_seconds = (now_ist - latest_candle_time).total_seconds()
+                        one_minute_is_fresh = -10 <= one_minute_age_seconds <= 180
+
+                if using_one_minute and intraday_signal_engine is not None and one_minute_is_fresh:
                     intraday_result = intraday_signal_engine.analyse_intraday(chart_df)
                     signal_frame = intraday_result.get("frame", pd.DataFrame())
                     if not signal_frame.empty and "early_signal" in signal_frame:
@@ -833,6 +858,16 @@ if df is not None and not df.empty:
                         st.caption("Index volume confirmation unavailable from this candle feed; no volume value is being invented.")
                     else:
                         st.caption(f"Last completed signal-bar volume / prior average: {intraday_result['volume_ratio']:.2f}x")
+                elif using_one_minute and intraday_signal_engine is not None:
+                    age_minutes = (
+                        one_minute_age_seconds / 60
+                        if one_minute_age_seconds is not None else None
+                    )
+                    age_text = f"{age_minutes:.0f} minutes old" if age_minutes is not None else "timestamp unavailable"
+                    st.warning(
+                        f"Early warnings paused: the latest one-minute candle is {age_text}. "
+                        "No current BUY/SELL direction is being issued from stale candles."
+                    )
                 st.plotly_chart(
                     fig,
                     use_container_width=True,
@@ -840,7 +875,9 @@ if df is not None and not df.empty:
                 )
                 quote_time = live_quote.get("fetched_at_ist") if isinstance(live_quote, dict) else None
                 if quote_time:
-                    st.caption(f"Independent Upstox quote fetched: {format_ist_timestamp(quote_time)}")
+                    st.caption(f"Upstox quote snapshot fetched: {format_ist_timestamp(quote_time)}")
+                if isinstance(live_quote, dict) and live_quote.get("last_trade_time") is not None:
+                    st.caption(f"Exchange last trade time: {format_ist_timestamp(live_quote.get('last_trade_time'))}")
                 st.caption(
                     "Upstox OHLC candles refreshed by polling; the dotted line is the latest quote snapshot, not a completed candle. "
                     "This is not a tick-by-tick WebSocket stream. "
