@@ -791,13 +791,15 @@ if df is not None and not df.empty:
                             event_rows = []
                             previous_signal = "WAIT"
                             for signal_pos, signal_name in enumerate(signal_values):
-                                is_event = signal_name.startswith(("WATCH BUY", "FAILED"))
+                                is_event = signal_name.startswith(("PREPARE", "WATCH BUY", "FAILED"))
                                 if is_event and signal_name != previous_signal:
                                     candle = visible_signals.iloc[signal_pos]
-                                    is_bullish = signal_name in ("WATCH BUY CE", "FAILED BREAKOUT")
+                                    is_bullish = signal_name in ("PREPARE CE", "WATCH BUY CE", "FAILED BREAKOUT")
                                     label = {
-                                        "WATCH BUY CE": "BUY CE",
-                                        "WATCH BUY PE": "BUY PE",
+                                        "PREPARE CE": "EARLY CE",
+                                        "PREPARE PE": "EARLY PE",
+                                        "WATCH BUY CE": "BREAKOUT CE",
+                                        "WATCH BUY PE": "BREAKDOWN PE",
                                         "FAILED BREAKOUT": "FAILED UP",
                                         "FAILED BREAKDOWN": "FAILED DOWN",
                                     }.get(signal_name, signal_name)
@@ -815,10 +817,14 @@ if df is not None and not df.empty:
 
                             if event_rows:
                                 chart_engine.add_candle_signal_labels(fig, event_rows, max_labels=6)
-                    if intraday_result.get("signal") == "WATCH BUY PE":
-                        st.warning("EARLY WARNING: possible BUY PE setup — not a confirmed paper-trade entry.")
+                    if intraday_result.get("signal") == "PREPARE PE":
+                        st.warning("EARLY WARNING: bearish momentum is approaching support — prepare to watch PE; breakdown is not confirmed.")
+                    elif intraday_result.get("signal") == "PREPARE CE":
+                        st.success("EARLY WARNING: bullish momentum is approaching resistance — prepare to watch CE; breakout is not confirmed.")
+                    elif intraday_result.get("signal") == "WATCH BUY PE":
+                        st.warning("EARLY WARNING: possible PE breakout — verify option spread and all paper-trade gates before entry.")
                     elif intraday_result.get("signal") == "WATCH BUY CE":
-                        st.success("EARLY WARNING: possible BUY CE setup — not a confirmed paper-trade entry.")
+                        st.success("EARLY WARNING: possible CE breakout — verify option spread and all paper-trade gates before entry.")
                     elif str(intraday_result.get("signal", "")).startswith("FAILED"):
                         st.warning("FAILED BREAKOUT WARNING: avoid treating this move as a confirmed entry.")
                     else:
