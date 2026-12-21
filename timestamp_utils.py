@@ -15,7 +15,19 @@ IST = ZoneInfo("Asia/Kolkata")
 def to_ist_timestamp(value):
     """Return a timezone-aware IST Timestamp, or NaT for invalid input."""
     try:
-        ts = pd.Timestamp(value)
+        # Upstox quote timestamps may be Unix seconds or milliseconds.
+        if isinstance(value, (int, float)) or (
+            isinstance(value, str) and value.strip().isdigit()
+        ):
+            numeric = int(value)
+            if numeric >= 100_000_000_000:
+                ts = pd.to_datetime(numeric, unit="ms", utc=True).tz_convert(IST)
+            elif numeric >= 1_000_000_000:
+                ts = pd.to_datetime(numeric, unit="s", utc=True).tz_convert(IST)
+            else:
+                return pd.NaT
+        else:
+            ts = pd.Timestamp(value)
         if pd.isna(ts):
             return pd.NaT
         if ts.tzinfo is None:
