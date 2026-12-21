@@ -33,3 +33,8 @@ def test_epoch_millisecond_quote_time_formats_as_ist():
 def test_invalid_quote_time_is_unavailable():
     from timestamp_utils import format_ist_timestamp
     assert format_ist_timestamp("not-a-timestamp") == "Unavailable"
+
+
+def test_to_ist_timestamp_accepts_epoch_seconds_and_milliseconds():
+    assert str(to_ist_timestamp(1797403566)) == "2026-12-16 12:16:06+05:30"
+    assert str(to_ist_timestamp("1797403566000")) == "2026-12-16 12:16:06+05:30"
