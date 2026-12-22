@@ -2352,8 +2352,18 @@ if paper_engine is not None and journal_engine is not None:
 
             if not gate_errors:
                 try:
-                    if active_setup.get("available") is not True:
-                        gate_errors.append("No current quote-backed option setup is available.")
+                    # Manual learning mode deliberately does not require an
+                    # intelligence-generated setup. It still requires all
+                    # independent execution, contract, capital and risk gates
+                    # validated above. Intelligence-approved mode must have
+                    # a current quote-backed setup.
+                    if (
+                        not manual_practice
+                        and active_setup.get("available") is not True
+                    ):
+                        gate_errors.append(
+                            "No current quote-backed option setup is available."
+                        )
                     paper_risk = risk_engine.calculate_position_size(
                         entry_price=paper_entry,
                         stop_loss=paper_stop,
