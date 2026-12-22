@@ -1989,6 +1989,7 @@ if paper_engine is not None and journal_engine is not None:
         ).get(index_name)
 
         contract_options = {}
+        contract_estimated_costs = {}
 
         if isinstance(stored_option_for_form, dict):
             option_chain = stored_option_for_form.get("option_chain")
@@ -1998,23 +1999,32 @@ if paper_engine is not None and journal_engine is not None:
                     strike = option_row.get("strike")
                     expiry = option_row.get("expiry")
 
-                    for option_type, key_column in [
-                        ("CE", "CE_Instrument_Key"),
-                        ("PE", "PE_Instrument_Key"),
+                    for option_type, key_column, ltp_column in [
+                        ("CE", "CE_Instrument_Key", "CE_LTP"),
+                        ("PE", "PE_Instrument_Key", "PE_LTP"),
                     ]:
                         contract_key = option_row.get(key_column)
+                        indicative_ltp = safe_number(option_row.get(ltp_column))
 
                         if (
                             pd.notna(contract_key)
                             and str(contract_key).strip()
                         ):
-                            label = (
-                                f"{strike} {option_type} | "
-                                f"{expiry}"
+                            estimated_cost = (
+                                indicative_ltp * int(stored_option_for_form.get("lot_size") or 0)
+                                if indicative_ltp is not None
+                                and indicative_ltp > 0
+                                and int(stored_option_for_form.get("lot_size") or 0) > 0
+                                else None
                             )
-                            contract_options[label] = str(
-                                contract_key
-                            ).strip()
+                            cost_label = (
+                                f" | est. 1 lot ₹{estimated_cost:,.0f}"
+                                if estimated_cost is not None
+                                else " | premium estimate unavailable"
+                            )
+                            label = f"{strike} {option_type} | {expiry}{cost_label}"
+                            contract_options[label] = str(contract_key).strip()
+                            contract_estimated_costs[label] = estimated_cost
 
         paper_lot_size = None
 
@@ -2040,6 +2050,44 @@ if paper_engine is not None and journal_engine is not None:
                 "Paper trading will remain blocked."
             )
 
+        # Estimate remaining virtual cash for contract discovery. This is
+        # informational only; submission repeats all capital checks using the live ask.
+        account_trades_for_picker = journal_engine.get_all_trades()
+        picker_realised_pnl = sum(
+            float(t.get("net_pnl") or 0)
+            for t in account_trades_for_picker
+            if str(t.get("status", "")).upper() == "CLOSED"
+        )
+        picker_committed_capital = sum(
+            float(t.get("entry_price") or 0) * int(t.get("quantity") or 0)
+            for t in account_trades_for_picker
+            if str(t.get("status", "")).upper() == "OPEN"
+        )
+        picker_available_cash = max(
+            0.0, float(initial_capital) + picker_realised_pnl - picker_committed_capital
+        )
+
+        # Put contracts estimated to fit the available cash first, with the
+        # lowest indicative one-lot premium first. Estimates use option-chain
+        # LTP only; final execution still requires a fresh ask and capital check.
+        contract_labels = list(contract_options.keys())
+        contract_labels.sort(
+            key=lambda label: (
+                contract_estimated_costs.get(label) is None
+                or contract_estimated_costs.get(label) > picker_available_cash,
+                contract_estimated_costs.get(label)
+                if contract_estimated_costs.get(label) is not None
+                else float("inf"),
+                label,
+            )
+        )
+        affordable_estimates = [
+            (label, contract_estimated_costs[label])
+            for label in contract_labels
+            if contract_estimated_costs.get(label) is not None
+            and contract_estimated_costs[label] <= picker_available_cash
+        ]
+
         # Buying a CE or PE is a LONG option position. Market bias is
         # represented by contract type, not by shorting the option premium.
         paper_side = "LONG"
@@ -2053,21 +2101,58 @@ if paper_engine is not None and journal_engine is not None:
             )
 
             if contract_options:
-                contract_labels = list(contract_options.keys())
                 proposed_key = active_setup.get("instrument_key")
                 proposed_index = next(
                     (i for i, label in enumerate(contract_labels)
-                     if contract_options[label] == proposed_key),
+                     if contract_options[label] == proposed_key
+                     and (
+                         contract_estimated_costs.get(label) is None
+                         or contract_estimated_costs.get(label) <= picker_available_cash
+                     )),
                     0
                 )
                 paper_contract_label = st.selectbox(
-                    "Verified Option Contract",
+                    "Verified Option Contract (affordable estimates shown first)",
                     contract_labels,
-                    index=proposed_index
+                    index=proposed_index,
+                    help=(
+                        "Estimated one-lot cost uses option-chain LTP × verified lot size. "
+                        "Choose a contract estimated to fit your virtual cash. The final check "
+                        "uses a fresh live ask, so an estimate cannot guarantee execution."
+                    )
                 )
-                paper_symbol = contract_options[
+                paper_symbol = contract_options[paper_contract_label]
+                selected_estimated_cost = contract_estimated_costs.get(
                     paper_contract_label
-                ]
+                )
+                if selected_estimated_cost is not None:
+                    st.metric(
+                        "Estimated cost for one lot",
+                        f"₹{selected_estimated_cost:,.2f}",
+                        delta=(
+                            f"Approx. ₹{picker_available_cash - selected_estimated_cost:,.2f} remaining"
+                            if selected_estimated_cost <= picker_available_cash
+                            else f"Approx. ₹{selected_estimated_cost - picker_available_cash:,.2f} over budget"
+                        ),
+                        delta_color="normal" if selected_estimated_cost <= picker_available_cash else "inverse",
+                    )
+                else:
+                    st.warning(
+                        "Option-chain LTP is unavailable for this contract. "
+                        "The live-ask capital check will decide whether it can be paper traded."
+                    )
+                if affordable_estimates:
+                    st.caption(
+                        f"{len(affordable_estimates)} contract(s) have an indicative one-lot cost "
+                        f"within your ₹{picker_available_cash:,.0f} available virtual cash. "
+                        "They are listed first."
+                    )
+                else:
+                    st.warning(
+                        "No contract currently has an indicative one-lot LTP cost within your "
+                        f"₹{picker_available_cash:,.0f} virtual cash. Refresh the option chain or "
+                        "use a larger practice balance only if that reflects your intended learning budget."
+                    )
             else:
                 st.warning(
                     "Fetch a fresh option chain with verified "
