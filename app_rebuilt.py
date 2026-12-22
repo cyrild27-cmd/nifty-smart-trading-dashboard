@@ -2148,7 +2148,8 @@ if paper_engine is not None and journal_engine is not None:
                 )
 
             create_paper = st.form_submit_button(
-                "Create Simulated Trade"
+                "BUY with Virtual Capital" if manual_practice
+                else "Create Intelligence-approved Paper Trade"
             )
 
 
@@ -2511,8 +2512,30 @@ if paper_engine is not None and journal_engine is not None:
             st.subheader("Paper Trade History")
             st.dataframe(pd.DataFrame(saved_trades), use_container_width=True, hide_index=True)
 
-            performance = paper_engine.calculate_performance_metrics(saved_trades)
-            st.subheader("Recorded Strategy Performance")
+            manual_trades = [
+                trade for trade in saved_trades
+                if "SETUP_SOURCE=MANUAL_PRACTICE" in str(trade.get("notes", ""))
+            ]
+            intelligence_trades = [
+                trade for trade in saved_trades
+                if "SETUP_SOURCE=INTELLIGENCE_APPROVED" in str(trade.get("notes", ""))
+            ]
+            legacy_trades = [
+                trade for trade in saved_trades
+                if "SETUP_SOURCE=" not in str(trade.get("notes", ""))
+            ]
+            manual_performance = paper_engine.calculate_performance_metrics(manual_trades)
+            performance = paper_engine.calculate_performance_metrics(intelligence_trades)
+            st.subheader("Manual Learning Practice Results")
+            mp1, mp2, mp3 = st.columns(3)
+            mp1.metric("Manual trades closed", manual_performance["closed_trades"])
+            mp2.metric("Manual win rate", f"{manual_performance['win_rate']:.1f}%")
+            mp3.metric("Manual net P&L", f"₹{manual_performance['net_profit']:,.2f}")
+            st.caption(
+                "Manual practice results are kept separate from intelligence-approved strategy results. "
+                "Older trades without a source tag are shown in the journal but excluded from these two strategy samples."
+            )
+            st.subheader("Intelligence-approved Strategy Performance")
             st.metric("Closed-trade sample", f"{performance['closed_trades']} / {performance['stronger_sample']}")
             st.caption(
                 f"{performance['sample_status']}. A 30-trade sample is an initial checkpoint; "
