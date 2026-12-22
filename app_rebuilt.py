@@ -2115,14 +2115,18 @@ if paper_engine is not None and journal_engine is not None:
 
             with p3:
                 default_entry = max(0.05, float(active_setup.get("entry", 1.0) or 1.0))
-                default_stop_pct = max(
-                    1.0,
-                    min(80.0, (default_entry - float(active_setup.get("stop_loss", default_entry * 0.75) or default_entry * 0.75)) / default_entry * 100)
-                )
-                default_target_pct = max(
-                    1.0,
-                    min(300.0, (float(active_setup.get("target", default_entry * 1.5) or default_entry * 1.5) - default_entry) / default_entry * 100)
-                )
+                if active_setup.get("available") is True:
+                    default_stop_pct = max(
+                        1.0,
+                        min(80.0, (default_entry - float(active_setup.get("stop_loss", default_entry * 0.75))) / default_entry * 100)
+                    )
+                    default_target_pct = max(
+                        1.0,
+                        min(300.0, (float(active_setup.get("target", default_entry * 1.5)) - default_entry) / default_entry * 100)
+                    )
+                else:
+                    default_stop_pct = 25.0
+                    default_target_pct = 50.0
                 paper_stop_pct = st.number_input(
                     "Stop Loss distance (%)",
                     min_value=1.0,
