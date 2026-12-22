@@ -2255,8 +2255,12 @@ if paper_engine is not None and journal_engine is not None:
 
             # Revalidate the selected contract using a fresh exchange quote at order submission.
             # Buy simulation assumes the best ask; long-option liquidation marks use the best bid.
+            # Initialize all dependent values before quote retrieval so a failed quote
+            # cannot cause an UnboundLocalError later in the safety checks.
             entry_quote = None
             entry_provider_time = None
+            paper_stop = None
+            paper_target = None
             if paper_symbol:
                 try:
                     entry_quote = market_data.fetch_full_market_quote(token, paper_symbol)
@@ -2423,14 +2427,26 @@ if paper_engine is not None and journal_engine is not None:
                     )
 
             valid_levels = (
-                paper_stop < paper_entry < paper_target
-                if paper_side == "LONG"
-                else paper_target < paper_entry < paper_stop
+                paper_stop is not None
+                and paper_target is not None
+                and paper_entry is not None
+                and (
+                    paper_stop < paper_entry < paper_target
+                    if paper_side == "LONG"
+                    else paper_target < paper_entry < paper_stop
+                )
             )
 
-            if not valid_levels:
+            if not valid_levels and not any(
+                str(error).startswith("Fresh executable quote check failed:")
+                for error in gate_errors
+            ):
                 gate_errors.append(
                     "Entry, stop-loss and target are invalid for this direction."
+                )
+            elif not valid_levels:
+                gate_errors.append(
+                    "Stop-loss and target could not be calculated because the live quote failed."
                 )
 
             paper_risk = None
