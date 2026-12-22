@@ -1965,6 +1965,25 @@ if paper_engine is not None and journal_engine is not None:
             st.metric("Virtual Starting Capital", f"₹{initial_capital:,.2f}")
             st.caption("Starting capital is locked after the first paper trade to preserve the integrity of the performance record.")
 
+        paper_mode = st.radio(
+            "Practice mode",
+            ["Manual learning trade", "Intelligence-approved setup"],
+            horizontal=True,
+            key="paper_practice_mode",
+            help=(
+                "Manual learning lets you practise a verified option contract with virtual money "
+                "even when the signal engine says WAIT. It does not bypass fresh quote, lot-size, "
+                "capital, stop-loss or risk checks."
+            ),
+        )
+        manual_practice = paper_mode == "Manual learning trade"
+        if manual_practice:
+            st.info(
+                "Manual learning mode: choose a verified CE or PE contract, simulate buying at the live ask, "
+                "set your own stop and target, then monitor P&L and sell/close the virtual position. "
+                "This is separate from intelligence-approved strategy results."
+            )
+
         stored_option_for_form = st.session_state.get(
             "option_data", {}
         ).get(index_name)
@@ -2060,11 +2079,12 @@ if paper_engine is not None and journal_engine is not None:
 
             with p1:
                 paper_entry = st.number_input(
-                    "Paper Entry Price (proposed ask)",
+                    "Indicative Entry Price (actual simulated buy fills at live ask)",
                     min_value=0.01,
-                    value=float(active_setup.get("entry", 0.01)),
+                    value=max(0.01, float(active_setup.get("entry", 1.0) or 1.0)),
                     step=0.05,
-                    disabled=active_setup.get("available") is not True
+                    disabled=not manual_practice,
+                    help="The final entry is the verified live best ask fetched when you submit the virtual buy."
                 )
 
             
@@ -2094,20 +2114,23 @@ if paper_engine is not None and journal_engine is not None:
 
 
             with p3:
+                default_entry = max(0.05, float(active_setup.get("entry", 1.0) or 1.0))
                 paper_stop = st.number_input(
-                    "Paper Stop Loss (proposed)",
+                    "Paper Stop Loss",
                     min_value=0.01,
-                    value=float(active_setup.get("stop_loss", 0.01)),
+                    value=max(0.01, float(active_setup.get("stop_loss", round(default_entry * 0.75, 2)) or round(default_entry * 0.75, 2))),
                     step=0.05,
-                    disabled=active_setup.get("available") is not True
+                    disabled=not manual_practice,
+                    help="For an option BUY, stop loss must be below the actual live ask fill."
                 )
 
                 paper_target = st.number_input(
-                    "Paper Target (proposed)",
+                    "Paper Target",
                     min_value=0.01,
-                    value=float(active_setup.get("target", 0.01)),
+                    value=max(0.02, float(active_setup.get("target", round(default_entry * 1.5, 2)) or round(default_entry * 1.5, 2))),
                     step=0.05,
-                    disabled=active_setup.get("available") is not True
+                    disabled=not manual_practice,
+                    help="For an option BUY, target must be above the actual live ask fill."
                 )
 
                 paper_notes = st.text_input(
@@ -2160,10 +2183,12 @@ if paper_engine is not None and journal_engine is not None:
                     spread_fraction = (live_ask - live_bid) / ((live_ask + live_bid) / 2)
                     if spread_fraction > 0.10:
                         raise RuntimeError("Live bid/ask spread exceeds the 10% execution-quality limit.")
-                    # Simulated buy fills at ask. Stop and target are recalculated from that verified fill.
+                    # Simulated buy fills at ask. Keep manual practice levels user-defined;
+                    # intelligence-approved mode retains the engine's configured risk template.
                     paper_entry = float(live_ask)
-                    paper_stop = round(paper_entry * 0.75, 2)
-                    paper_target = round(paper_entry + (paper_entry - paper_stop) * 3.5, 2)
+                    if not manual_practice:
+                        paper_stop = round(paper_entry * 0.75, 2)
+                        paper_target = round(paper_entry + (paper_entry - paper_stop) * 3.5, 2)
                 except Exception as quote_error:
                     gate_errors.append(f"Fresh executable quote check failed: {quote_error}")
             else:
@@ -2221,27 +2246,25 @@ if paper_engine is not None and journal_engine is not None:
                         )
 
 
-            if not isinstance(combined_state, dict):
-                gate_errors.append("Combined intelligence result is missing.")
-            else:
-                if combined_state.get("practice_only_eligible") is not True:
-                    gate_errors.append(
-                        "Experimental paper practice is blocked because one or more market, freshness, data-quality, independent-validation, direction or risk gates have not passed."
-                    )
+            if not manual_practice:
+                if not isinstance(combined_state, dict):
+                    gate_errors.append("Combined intelligence result is missing.")
+                else:
+                    if combined_state.get("practice_only_eligible") is not True:
+                        gate_errors.append(
+                            "Intelligence-approved practice is blocked because one or more market, freshness, data-quality, independent-validation, direction or risk gates have not passed."
+                        )
+                    if combined_state.get("risk_ok") is not True:
+                        gate_errors.append("Combined risk approval has failed.")
+                    if active_setup.get("available") is not True:
+                        gate_errors.append("A current verified option setup is unavailable.")
+                    elif paper_symbol != active_setup.get("instrument_key"):
+                        gate_errors.append("Selected contract differs from the engine's verified proposed contract.")
+                    if combined_state.get("direction") != active_setup.get("market_direction"):
+                        gate_errors.append("Market direction changed; refresh the setup before paper entry.")
 
-                if combined_state.get("risk_ok") is not True:
-                    gate_errors.append("Combined risk approval has failed.")
-
-                if active_setup.get("available") is not True:
-                    gate_errors.append("A current verified option setup is unavailable.")
-                elif paper_symbol != active_setup.get("instrument_key"):
-                    gate_errors.append("Selected contract differs from the engine's verified proposed contract.")
-
-                if combined_state.get("direction") != active_setup.get("market_direction"):
-                    gate_errors.append("Market direction changed; refresh the setup before paper entry.")
-
-                if paper_side != "LONG":
-                    gate_errors.append("Option buying is modelled as a LONG option position; bearish direction selects a PE, not a SHORT option position.")
+            if paper_side != "LONG":
+                gate_errors.append("Option buying is modelled as a LONG option position; choose CE or PE and sell/close it later.")
 
             lot_size = None
 
@@ -2342,9 +2365,10 @@ if paper_engine is not None and journal_engine is not None:
                             number_of_orders=2,
                         )
                         net_reward_risk = reward_risk_check.get("reward_risk")
-                        if net_reward_risk is None or net_reward_risk < 3.0:
+                        minimum_rr = 1.0 if manual_practice else 3.0
+                        if net_reward_risk is None or net_reward_risk < minimum_rr:
                             gate_errors.append(
-                                "Cost-adjusted reward/risk must be at least 1:3. "
+                                f"Cost-adjusted reward/risk must be at least 1:{minimum_rr:.0f}. "
                                 f"Current ratio: {net_reward_risk if net_reward_risk is not None else 'unavailable'}."
                             )
 
@@ -2368,8 +2392,9 @@ if paper_engine is not None and journal_engine is not None:
                     f"exchange_time={entry_provider_time.isoformat()}; "
                     f"source={entry_quote.get('source')}"
                 )
+                setup_tag = "SETUP_SOURCE=MANUAL_PRACTICE" if manual_practice else "SETUP_SOURCE=INTELLIGENCE_APPROVED"
                 paper_notes = " | ".join(
-                    part for part in [str(paper_notes).strip(), quote_audit_note] if part
+                    part for part in [setup_tag, str(paper_notes).strip(), quote_audit_note] if part
                 )
                 trade = paper_engine.create_paper_trade(
                     symbol=paper_symbol,
@@ -2384,7 +2409,10 @@ if paper_engine is not None and journal_engine is not None:
 
                 journal_engine.save_trade(trade)
                 st.success(
-                    f"Simulated paper trade {trade['trade_id']} saved."
+                    f"Virtual BUY recorded: {trade['trade_id']} | "
+                    f"{trade['symbol']} | quantity {trade['quantity']} | "
+                    f"simulated entry ₹{trade['entry_price']:.2f}. "
+                    "No real order was sent."
                 )
                 st.rerun()
         saved_trades = journal_engine.get_all_trades()
