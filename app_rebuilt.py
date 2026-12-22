@@ -2559,13 +2559,44 @@ if paper_engine is not None and journal_engine is not None:
             if open_trades:
                 trade_ids = [t["trade_id"] for t in open_trades]
                 selected_trade_id = st.selectbox("Select virtual position to sell / close", trade_ids)
-                exit_price = st.number_input("Virtual sell / exit price (₹ per unit)", min_value=0.01, value=100.0, step=0.05, key="paper_exit_price")
+                st.caption("Virtual SELL uses the selected option's fresh best bid, reflecting the estimated price received when closing a long option.")
                 if st.button("SELL / CLOSE Virtual Position"):
                     selected_trade = next(t for t in open_trades if t["trade_id"] == selected_trade_id)
-                    closed_trade = paper_engine.close_paper_trade(selected_trade, exit_price)
-                    journal_engine.save_trade(closed_trade)
-                    st.success(f"Virtual SELL recorded for {selected_trade_id}. Realised net P&L: ₹{float(closed_trade.get('net_pnl') or 0):,.2f}.")
-                    st.rerun()
+                    try:
+                        exit_quote = market_data.fetch_full_market_quote(
+                            token, str(selected_trade.get("symbol", ""))
+                        )
+                        exit_bid = safe_number(exit_quote.get("bid_price"))
+                        exit_stamp = exit_quote.get("timestamp")
+                        if exit_bid is None or exit_bid <= 0 or exit_stamp is None:
+                            raise RuntimeError("Fresh best-bid quote or exchange timestamp is unavailable.")
+                        if isinstance(exit_stamp, (int, float)):
+                            exit_unit = "ms" if float(exit_stamp) > 1e11 else "s"
+                            exit_time = pd.to_datetime(exit_stamp, unit=exit_unit, utc=True)
+                        else:
+                            exit_time = pd.to_datetime(exit_stamp, utc=True, errors="coerce")
+                        if pd.isna(exit_time):
+                            raise RuntimeError("Exchange quote timestamp is invalid.")
+                        exit_time = exit_time.tz_convert(IST)
+                        exit_age = (pd.Timestamp.now(tz=IST) - exit_time).total_seconds()
+                        if exit_age < -10 or exit_age > 90:
+                            raise RuntimeError(f"Best-bid quote is stale ({exit_age:.0f}s old).")
+                        closed_trade = paper_engine.close_paper_trade(
+                            selected_trade, exit_bid, exit_reason="MANUAL_VIRTUAL_SELL"
+                        )
+                        closed_trade["notes"] = (
+                            str(closed_trade.get("notes", "")) +
+                            f" | EXIT_EXECUTION=SIMULATED_AT_BID; bid={exit_bid}; "
+                            f"exchange_time={exit_time.isoformat()}"
+                        )
+                        journal_engine.save_trade(closed_trade)
+                        st.success(
+                            f"Virtual SELL recorded for {selected_trade_id} at ₹{exit_bid:.2f}. "
+                            f"Realised net P&L: ₹{float(closed_trade.get('net_pnl') or 0):,.2f}."
+                        )
+                        st.rerun()
+                    except Exception as exit_error:
+                        st.error(f"Virtual SELL not completed: {exit_error}. Position remains open.")
             csv_data = journal_engine.export_journal_csv()
             if csv_data:
                 st.download_button("Download Trade Journal CSV", csv_data, "paper_trade_journal.csv", mime="text/csv")
