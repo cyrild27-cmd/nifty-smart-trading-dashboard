@@ -2115,22 +2115,32 @@ if paper_engine is not None and journal_engine is not None:
 
             with p3:
                 default_entry = max(0.05, float(active_setup.get("entry", 1.0) or 1.0))
-                paper_stop = st.number_input(
-                    "Paper Stop Loss",
-                    min_value=0.01,
-                    value=max(0.01, float(active_setup.get("stop_loss", round(default_entry * 0.75, 2)) or round(default_entry * 0.75, 2))),
-                    step=0.05,
+                default_stop_pct = max(
+                    1.0,
+                    min(80.0, (default_entry - float(active_setup.get("stop_loss", default_entry * 0.75) or default_entry * 0.75)) / default_entry * 100)
+                )
+                default_target_pct = max(
+                    1.0,
+                    min(300.0, (float(active_setup.get("target", default_entry * 1.5) or default_entry * 1.5) - default_entry) / default_entry * 100)
+                )
+                paper_stop_pct = st.number_input(
+                    "Stop Loss distance (%)",
+                    min_value=1.0,
+                    max_value=80.0,
+                    value=round(default_stop_pct, 1),
+                    step=1.0,
                     disabled=not manual_practice,
-                    help="For an option BUY, stop loss must be below the actual live ask fill."
+                    help="For a virtual option BUY, stop is calculated below the actual live ask fill."
                 )
 
-                paper_target = st.number_input(
-                    "Paper Target",
-                    min_value=0.01,
-                    value=max(0.02, float(active_setup.get("target", round(default_entry * 1.5, 2)) or round(default_entry * 1.5, 2))),
-                    step=0.05,
+                paper_target_pct = st.number_input(
+                    "Target distance (%)",
+                    min_value=1.0,
+                    max_value=300.0,
+                    value=round(default_target_pct, 1),
+                    step=1.0,
                     disabled=not manual_practice,
-                    help="For an option BUY, target must be above the actual live ask fill."
+                    help="For a virtual option BUY, target is calculated above the actual live ask fill."
                 )
 
                 paper_notes = st.text_input(
@@ -2186,7 +2196,10 @@ if paper_engine is not None and journal_engine is not None:
                     # Simulated buy fills at ask. Keep manual practice levels user-defined;
                     # intelligence-approved mode retains the engine's configured risk template.
                     paper_entry = float(live_ask)
-                    if not manual_practice:
+                    if manual_practice:
+                        paper_stop = round(paper_entry * (1 - float(paper_stop_pct) / 100), 2)
+                        paper_target = round(paper_entry * (1 + float(paper_target_pct) / 100), 2)
+                    else:
                         paper_stop = round(paper_entry * 0.75, 2)
                         paper_target = round(paper_entry + (paper_entry - paper_stop) * 3.5, 2)
                 except Exception as quote_error:
@@ -2522,13 +2535,13 @@ if paper_engine is not None and journal_engine is not None:
             open_trades = [t for t in saved_trades if str(t.get("status", "")).upper() == "OPEN"]
             if open_trades:
                 trade_ids = [t["trade_id"] for t in open_trades]
-                selected_trade_id = st.selectbox("Select open trade to close", trade_ids)
-                exit_price = st.number_input("Paper Exit Price", min_value=0.01, value=100.0, step=0.05, key="paper_exit_price")
-                if st.button("Close Selected Paper Trade"):
+                selected_trade_id = st.selectbox("Select virtual position to sell / close", trade_ids)
+                exit_price = st.number_input("Virtual sell / exit price (₹ per unit)", min_value=0.01, value=100.0, step=0.05, key="paper_exit_price")
+                if st.button("SELL / CLOSE Virtual Position"):
                     selected_trade = next(t for t in open_trades if t["trade_id"] == selected_trade_id)
                     closed_trade = paper_engine.close_paper_trade(selected_trade, exit_price)
                     journal_engine.save_trade(closed_trade)
-                    st.success(f"Paper trade {selected_trade_id} closed.")
+                    st.success(f"Virtual SELL recorded for {selected_trade_id}. Realised net P&L: ₹{float(closed_trade.get('net_pnl') or 0):,.2f}.")
                     st.rerun()
             csv_data = journal_engine.export_journal_csv()
             if csv_data:
