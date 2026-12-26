@@ -136,10 +136,16 @@ def add_technical_indicators(frame: pd.DataFrame) -> pd.DataFrame:
             trend.iloc[i] = np.nan
             continue
         if i > 1:
-            upper.iloc[i] = (upper_basic.iloc[i] if upper_basic.iloc[i] < upper.iloc[i-1]
-                             or close.iloc[i-1] > upper.iloc[i-1] else upper.iloc[i-1])
-            lower.iloc[i] = (lower_basic.iloc[i] if lower_basic.iloc[i] > lower.iloc[i-1]
-                             or close.iloc[i-1] < lower.iloc[i-1] else lower.iloc[i-1])
+            if pd.isna(upper.iloc[i-1]):
+                upper.iloc[i] = upper_basic.iloc[i]
+            else:
+                upper.iloc[i] = (upper_basic.iloc[i] if upper_basic.iloc[i] < upper.iloc[i-1]
+                                 or close.iloc[i-1] > upper.iloc[i-1] else upper.iloc[i-1])
+            if pd.isna(lower.iloc[i-1]):
+                lower.iloc[i] = lower_basic.iloc[i]
+            else:
+                lower.iloc[i] = (lower_basic.iloc[i] if lower_basic.iloc[i] > lower.iloc[i-1]
+                                 or close.iloc[i-1] < lower.iloc[i-1] else lower.iloc[i-1])
         prior_trend = trend.iloc[i-1]
         if pd.isna(prior_trend):
             trend.iloc[i] = 1 if close.iloc[i] >= midpoint.iloc[i] else -1
