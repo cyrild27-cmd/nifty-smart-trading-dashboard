@@ -22,6 +22,7 @@ class UpstoxV3Stream:
             raise ValueError("At least one instrument resolved from the current instrument master is required.")
         if mode not in {"ltpc", "full", "option_greeks", "full_d30"}:
             raise ValueError("Unsupported Upstox V3 feed mode.")
+        self._api_version = 2
         self._token, self._keys, self._mode = token, keys, mode
         self.events: Queue[StreamEvent] = Queue(maxsize=10000)
         self._thread: Thread | None = None
