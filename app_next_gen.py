@@ -248,6 +248,7 @@ with tabs[3]:
                 "Decision": result.get("decision", "WAIT"),
                 "Direction": result.get("direction", "NEUTRAL"),
                 "Candles": result.get("candles", 0),
+                "Index OOS test": result.get("strategy_validation", {}).get("status", "NOT RUN"),
                 "Paper eligible": bool(result.get("paper_trade_eligible", False)),
                 "Data / engine issues": "; ".join(result.get("engine_errors", {}).values()) or "—"})
         st.dataframe(pd.DataFrame(engine_rows), use_container_width=True, hide_index=True)
@@ -255,6 +256,7 @@ with tabs[3]:
             with st.expander(f"{result.get('index', code)} · {result.get('decision', 'WAIT')}"):
                 st.write(result.get("decision_report", {}).get("explanation", result.get("reason", "")))
                 st.json(result.get("decision_report", {}).get("engines", {}))
+                st.write("Out-of-sample research:", result.get("strategy_validation", {}))
                 st.write("Warnings:", result.get("decision_report", {}).get("warnings", []))
     st.warning("Paper eligibility remains blocked until independent executable option quotes, portfolio risk approval and out-of-sample strategy validation pass. A market-analysis result is not a trade approval.")
 with tabs[2]:
