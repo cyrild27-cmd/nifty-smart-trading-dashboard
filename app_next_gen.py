@@ -28,8 +28,43 @@ def cached_chart_data(token: str, instrument_key: str, timeframe: str):
     candles, source = fetch_upstox_candles(token, instrument_key, timeframe)
     return add_technical_indicators(candles), source
 st.set_page_config(page_title="Next Generation Indian Market Intelligence", page_icon="📊", layout="wide")
-st.title("NEXT GENERATION INDIAN MARKET INTELLIGENCE")
-st.caption("NSE + BSE | Multi-index monitoring | Seven-engine integration workspace | Paper trading only")
+
+st.markdown("""
+<style>
+:root { --ng-accent: #16a085; }
+.block-container { padding-top: 1.05rem; padding-bottom: 2rem; max-width: 1600px; }
+h1 { font-size: clamp(1.35rem, 2.4vw, 2.0rem) !important; letter-spacing: .015em; }
+h2, h3 { letter-spacing: .01em; }
+[data-testid="stCaptionContainer"] { line-height: 1.35; }
+[data-testid="stMetric"] {
+  background: rgba(128,128,128,.075); border: 1px solid rgba(128,128,128,.18);
+  padding: .65rem .8rem; border-radius: .7rem; min-height: 86px;
+}
+[data-testid="stMetricValue"] { font-size: clamp(1.05rem, 2vw, 1.55rem); }
+[data-testid="stTabs"] [role="tablist"] {
+  gap: .28rem; flex-wrap: wrap; border-bottom: 1px solid rgba(128,128,128,.22);
+}
+[data-testid="stTabs"] button[role="tab"] {
+  border-radius: .55rem .55rem 0 0; padding: .45rem .7rem;
+  font-size: .78rem; font-weight: 650; white-space: nowrap;
+}
+[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+  border-bottom: 3px solid var(--ng-accent);
+}
+[data-testid="stDataFrame"] { border: 1px solid rgba(128,128,128,.18); border-radius: .65rem; }
+div[data-testid="stVerticalBlock"] > div:has(> div[data-testid="stPlotlyChart"]) {
+  border: 1px solid rgba(128,128,128,.18); border-radius: .75rem; padding: .25rem;
+}
+@media (max-width: 700px) {
+  .block-container { padding-left: .65rem; padding-right: .65rem; }
+  [data-testid="stTabs"] [role="tablist"] { flex-wrap: nowrap; overflow-x: auto; }
+  [data-testid="stTabs"] button[role="tab"] { font-size: .7rem; padding: .4rem .5rem; }
+  [data-testid="stMetric"] { padding: .45rem .55rem; min-height: 75px; }
+}
+</style>
+""", unsafe_allow_html=True)
+st.title("INDIAN MARKET INTELLIGENCE")
+st.caption("NSE + BSE  ·  Multi-index terminal  ·  Paper trading only")
 
 for key, default in {
     "ng_stream": None, "ng_last_ticks": {}, "ng_master_rows": {},
@@ -137,9 +172,9 @@ if stream:
 else:
     st.warning("Market feed disconnected. No live signal or paper entry is permitted.")
 
-tabs = st.tabs(["PRE-MARKET", "MARKETS", "LIVE CHARTS", "PLAYBOOK", "TRADE / PAPER", "FLOW", "OPTIONS / GREEKS", "SCANNER", "REVIEW / JOURNAL", "GUARDIAN"])
+tabs = st.tabs(["OVERVIEW", "MARKETS", "CHARTS", "PLAYBOOK", "PAPER", "FLOW", "OPTIONS", "SCANNER", "JOURNAL", "GUARDIAN"])
 with tabs[0]:
-    st.subheader("Pre-market and session readiness")
+    st.subheader("SESSION READINESS")
     now = datetime.now(IST)
     weekday = now.weekday() < 5
     in_session = weekday and (now.hour, now.minute) >= (9, 15) and (now.hour, now.minute) <= (15, 30)
@@ -147,7 +182,7 @@ with tabs[0]:
     st.metric("Indicative weekday session window", "Within hours" if in_session else "Outside regular hours")
     st.info("Exchange holiday calendar, special sessions, overnight context and news-event blackout are not connected. Session status is therefore indicative only, not an exchange-confirmed market status.")
 with tabs[1]:
-    st.subheader("Multi-index market watch")
+    st.subheader("MARKET WATCH")
     tick_cache = st.session_state.ng_last_ticks
     rows = []
     for spec in list_indexes():
@@ -162,12 +197,12 @@ with tabs[1]:
         })
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 with tabs[3]:
-    st.subheader("Seven-engine playbook")
+    st.subheader("SEVEN-ENGINE PLAYBOOK")
     st.write("The existing specialist engines and combined coordinator remain the analytical source of truth.")
     st.warning("Cross-index coordinator wiring is not yet enabled in this terminal. No master conviction score is displayed until each specialist has current, validated inputs.")
 with tabs[2]:
-    st.subheader("Live charts — interactive technical workspace")
-    st.caption("Upstox V3 OHLC candles with interactive zoom, pan, crosshair, volume, EMA, VWAP, SuperTrend, RSI and MACD. Technical markers are closed-candle triggers, not seven-engine trade approval.")
+    st.subheader("CHART WORKSPACE")
+    st.caption("Candles · Volume · EMA · VWAP · SuperTrend · Bollinger Bands · RSI · MACD")
     chart_specs = [x for x in list_indexes() if x.code in st.session_state.ng_resolved]
     if not token:
         st.warning("Load your Upstox access token through Streamlit Secrets to retrieve chart candles.")
@@ -212,20 +247,20 @@ with tabs[2]:
                 "modeBarButtonsToAdd": ["drawline", "drawopenpath", "drawrect", "drawcircle", "eraseshape"],
             })
             st.caption(f"Data source: {chart_source}. Latest candle: {latest['time']}. Cache refresh interval: 60 seconds.")
-            st.info("This chart uses broker OHLC candle snapshots, not a TradingView-grade tick-by-tick chart engine. The WebSocket feed is separately monitored; the forming candle is not updated from ticks in this release. The last candle is excluded from signal markers because it may still be forming.")
+            st.caption("Upstox OHLC snapshot · 60-second chart cache · Last candle excluded from confirmed markers. WebSocket tick-to-candle integration is still pending.")
         except Exception as exc:
             st.error(f"Chart data unavailable: {type(exc).__name__}: {exc}")
             st.info("Verify the token, instrument resolution and Upstox candle API access. No synthetic candles are generated.")
 
 with tabs[4]:
-    st.subheader("Paper execution")
+    st.subheader("PAPER TRADING")
     st.write("Simulation only — this terminal does not send broker orders.")
     st.warning("Paper entry remains disabled until exact option contract resolution, fresh two-sided quote validation, risk checks and a persistent execution ledger are integrated.")
 with tabs[5]:
-    st.subheader("Institutional flow")
+    st.subheader("INSTITUTIONAL FLOW")
     st.info("Futures OI, volume and market breadth require instrument-specific validated data. Missing fields remain unavailable, never zero.")
 with tabs[6]:
-    st.subheader("Options chain and Greeks — broker sourced")
+    st.subheader("OPTIONS CHAIN & GREEKS")
     st.caption("Read-only Upstox option contracts and option-chain snapshot. Expiry, strike, instrument key and lot size come from the broker response.")
     derivative_specs = [x for x in list_indexes()
                         if x.derivatives_expected and x.code in st.session_state.ng_resolved]
@@ -265,13 +300,13 @@ with tabs[6]:
             st.error(f"Option-chain retrieval failed: {type(exc).__name__}: {exc}")
             st.info("Check token permissions, underlying support and Upstox API response. Missing data is not replaced with estimates.")
 with tabs[7]:
-    st.subheader("Opportunity scanner")
+    st.subheader("OPPORTUNITY SCANNER")
     st.info("Observation mode remains active until cross-index engine validation is complete.")
 with tabs[8]:
-    st.subheader("Review and journal")
+    st.subheader("TRADE JOURNAL")
     st.info("Persistent paper-trade journal integration remains pending.")
 with tabs[9]:
-    st.subheader("Guardian")
+    st.subheader("SYSTEM GUARDIAN")
     st.write("Safety policy: stale feed = no new entries; invalid bid/ask = no simulated fill; unresolved instrument = no subscription; no live broker order placement.")
     st.write("Stream status:", getattr(stream, "status", "DISCONNECTED") if stream else "DISCONNECTED")
     st.write("UTC now:", datetime.now(timezone.utc).isoformat())
