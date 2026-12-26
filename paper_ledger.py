@@ -1,6 +1,7 @@
 """SQLite-backed paper portfolio and journal; no broker order functions."""
 from __future__ import annotations
 import json, sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from paper_execution import PaperPosition, position_to_dict
@@ -14,10 +15,18 @@ class PaperLedger:
                 trade_id TEXT PRIMARY KEY, instrument_key TEXT NOT NULL, status TEXT NOT NULL,
                 payload TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_trades_status ON trades(status)")
+    @contextmanager
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=15)
         db.row_factory = sqlite3.Row
-        return db
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
     def record_open(self, position: PaperPosition) -> None:
         payload = position_to_dict(position)
         with self._connect() as db:
