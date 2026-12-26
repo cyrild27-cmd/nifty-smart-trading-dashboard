@@ -220,8 +220,16 @@ with tabs[1]:
 
 with tabs[3]:
     st.subheader("SEVEN-ENGINE PLAYBOOK")
-    st.write("The existing specialist engines and combined coordinator remain the analytical source of truth.")
-    st.warning("Cross-index coordinator wiring is not yet enabled in this terminal. No master conviction score is displayed until each specialist has current, validated inputs.")
+    st.caption("Each index is evaluated independently. Missing specialist inputs produce WAIT; no cross-index data is mixed.")
+    engine_contexts = {spec.code: {} for spec in list_indexes() if spec.code in st.session_state.ng_resolved}
+    engine_results = coordinate_indices(engine_contexts, lambda **kwargs: {})
+    engine_rows = [{"Index": next(x.display_name for x in list_indexes() if x.code == code),
+                    "Decision": result["decision"], "Missing specialist inputs": ", ".join(result["missing_inputs"]),
+                    "Paper eligible": result["paper_trade_eligible"]}
+                   for code, result in engine_results.items()]
+    if engine_rows:
+        st.dataframe(pd.DataFrame(engine_rows), use_container_width=True, hide_index=True)
+    st.warning("The seven specialist engines are not yet receiving a complete common live context (validated futures, option quotes, regime, risk and strategy validation). The coordinator therefore correctly abstains. No BUY/SELL conviction is fabricated.")
 with tabs[2]:
     st.subheader("CHART WORKSPACE")
     st.caption("Candles · Volume · EMA · VWAP · SuperTrend · Bollinger Bands · RSI · MACD")
