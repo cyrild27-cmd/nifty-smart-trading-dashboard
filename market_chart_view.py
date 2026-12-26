@@ -53,17 +53,26 @@ def build_market_chart(frame: pd.DataFrame, title: str, *,
         if len(df) > 1:
             up.iloc[-1] = False
             down.iloc[-1] = False
-        buy = df[up.fillna(False)]
-        sell = df[down.fillna(False)]
+        buy = df[up.fillna(False)].copy()
+        sell = df[down.fillna(False)].copy()
+        # Compact labels sit just outside candle wicks; ATR spacing avoids overlap.
+        atr = pd.to_numeric(df.get("atr14", pd.Series(index=df.index, dtype=float)), errors="coerce")
+        pad = atr.fillna((df["high"] - df["low"]).rolling(10, min_periods=1).mean()).fillna(0) * 0.22
         if not buy.empty:
-            fig.add_trace(go.Scatter(x=buy["time"], y=buy["low"], mode="markers",
-                name="Confirmed technical BUY", marker={"symbol":"triangle-up","size":12,"color":"#089981"},
-                hovertemplate="Closed-candle technical BUY<br>%{x}<br>Price %{y:.2f}<extra></extra>"),
+            buy_y = buy["low"] - pad.loc[buy.index]
+            fig.add_trace(go.Scatter(x=buy["time"], y=buy_y, mode="markers+text",
+                text=["BUY"] * len(buy), textposition="bottom center",
+                textfont={"size":9,"color":"#089981"}, cliponaxis=False,
+                name="Confirmed technical BUY", marker={"symbol":"triangle-up","size":8,"color":"#089981"},
+                hovertemplate="CONFIRMED technical BUY · closed candle<br>%{x}<br>Marker %{y:.2f}<extra></extra>"),
                 row=1,col=1)
         if not sell.empty:
-            fig.add_trace(go.Scatter(x=sell["time"], y=sell["high"], mode="markers",
-                name="Confirmed technical SELL", marker={"symbol":"triangle-down","size":12,"color":"#F23645"},
-                hovertemplate="Closed-candle technical SELL<br>%{x}<br>Price %{y:.2f}<extra></extra>"),
+            sell_y = sell["high"] + pad.loc[sell.index]
+            fig.add_trace(go.Scatter(x=sell["time"], y=sell_y, mode="markers+text",
+                text=["SELL"] * len(sell), textposition="top center",
+                textfont={"size":9,"color":"#F23645"}, cliponaxis=False,
+                name="Confirmed technical SELL", marker={"symbol":"triangle-down","size":8,"color":"#F23645"},
+                hovertemplate="CONFIRMED technical SELL · closed candle<br>%{x}<br>Marker %{y:.2f}<extra></extra>"),
                 row=1,col=1)
     rsi_row = 3 if has_volume else 2
     macd_row = 4 if has_volume else 3
@@ -87,14 +96,18 @@ def build_market_chart(frame: pd.DataFrame, title: str, *,
                                  line={"color":"#FF9800","width":1.2}),row=macd_row,col=1)
     fig.update_layout(
         title={"text":title,"x":0.01,"xanchor":"left"},
-        template="plotly_dark", height=680, autosize=True,
-        margin={"l":12,"r":12,"t":60,"b":12},
+        template="plotly_dark", height=720, autosize=True,
+        margin={"l":18,"r":18,"t":82,"b":24},
         hovermode="x unified", dragmode="pan",
         xaxis_rangeslider_visible=False,
-        legend={"orientation":"h","y":1.02,"x":0},
+        legend={"orientation":"h","y":1.12,"x":0,"xanchor":"left","font":{"size":10},"tracegroupgap":4},
         uirevision="market-chart",
     )
-    fig.update_yaxes(title_text="Price",row=1,col=1, fixedrange=False)
+    price_min = float(df["low"].min())
+    price_max = float(df["high"].max())
+    price_span = max(price_max - price_min, abs(price_max) * 0.001, 0.01)
+    fig.update_yaxes(title_text="Price",row=1,col=1, fixedrange=False,
+                     range=[price_min - price_span * 0.045, price_max + price_span * 0.045])
     if has_volume: fig.update_yaxes(title_text="Volume",row=2,col=1)
     fig.update_yaxes(title_text="RSI",range=[0,100],row=rsi_row,col=1)
     fig.update_yaxes(title_text="MACD",row=macd_row,col=1)
