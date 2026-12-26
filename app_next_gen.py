@@ -273,7 +273,7 @@ with tabs[2]:
         chart_overlays = st.multiselect(
             "Price overlays",
             ["EMA 9", "EMA 20", "EMA 50", "EMA 200", "VWAP", "SuperTrend", "Bollinger Bands"],
-            default=["EMA 9", "EMA 20", "EMA 50", "VWAP", "SuperTrend"],
+            default=["EMA 9", "EMA 20", "SuperTrend"],
             key="ng_chart_overlays",
         )
         visible_candles = st.select_slider("Candles on screen", options=[40, 60, 80, 100, 120], value=60, key="ng_visible_candles")
@@ -374,9 +374,11 @@ with tabs[4]:
                     stop_price = st.number_input("Stop-loss premium", min_value=0.05, value=float(stop_default), step=0.05, key="ng_paper_sl")
                     target_default = entry_ask + (entry_ask-stop_price)*3 if entry_ask and stop_price < entry_ask else 1.5
                     target_price = st.number_input("Target premium (1:3 template)", min_value=0.10, value=float(max(target_default,0.10)), step=0.05, key="ng_paper_target")
+                    st.caption("Manual practice order only. This is not a Seven-Engine-approved signal; the combined-intelligence gate remains closed until independent strategy validation is completed.")
+                    manual_practice_confirmed = st.checkbox("I understand this is a manual, simulated option purchase and not a live broker order.", key="ng_manual_practice_confirmed")
                     trade_action = f"BUY {str(contract.get('instrument_type', '')).upper()} — OPEN PAPER POSITION"
                     if st.button(trade_action, type="primary", key="ng_open_paper",
-                                 disabled=not valid or not executable or available_cash <= 0):
+                                 disabled=not manual_practice_confirmed or not valid or not executable or available_cash <= 0):
                         position, message = open_long_option(
                             instrument_key=option_key, quote=executable, quantity=quantity, lot_size=lot_size,
                             stop_loss=stop_price, target=target_price, virtual_cash=available_cash,
