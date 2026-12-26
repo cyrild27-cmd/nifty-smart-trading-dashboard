@@ -84,7 +84,7 @@ for key, default in {
     "ng_stream": None, "ng_last_ticks": {}, "ng_master_rows": {},
     "ng_master_loaded_at": {}, "ng_resolved": {}, "ng_selected": [],
     "ng_tick_received_at": {},
-    "ng_engine_results": {},
+    "ng_engine_results": {}, "ng_engine_attempt_signature": None,
 }.items():
     if key not in st.session_state:
         st.session_state[key] = default
@@ -234,12 +234,20 @@ with tabs[3]:
     st.caption("Runs the existing market-regime, technical, futures, options, news, risk, validation and combined-intelligence engines independently for each resolved index.")
     if not token or not st.session_state.ng_resolved:
         st.info("Load your protected Upstox token and resolve the current instrument masters to run the engines.")
-    elif st.button("RUN SEVEN ENGINES ACROSS RESOLVED INDICES", type="primary", key="ng_run_engines"):
-        with st.spinner("Fetching validated index, futures, options and news context…"):
-            try:
-                st.session_state.ng_engine_results = run_multi_index_analysis(token, st.session_state.ng_resolved)
-            except Exception as engine_error:
-                st.error(f"Engine run failed safely: {type(engine_error).__name__}: {engine_error}")
+    else:
+        engine_signature = tuple(sorted(st.session_state.ng_resolved.items()))
+        auto_run_required = (
+            st.session_state.get("ng_engine_attempt_signature") != engine_signature
+        )
+        refresh_engines = st.button("REFRESH SEVEN-ENGINE ANALYSIS", type="primary", key="ng_run_engines")
+        if auto_run_required or refresh_engines:
+            with st.spinner("Fetching validated index, futures, options and news context…"):
+                try:
+                    st.session_state.ng_engine_results = run_multi_index_analysis(token, st.session_state.ng_resolved)
+                    st.session_state.ng_engine_attempt_signature = engine_signature
+                except Exception as engine_error:
+                    st.session_state.ng_engine_attempt_signature = engine_signature
+                    st.error(f"Engine run failed safely: {type(engine_error).__name__}: {engine_error}")
     engine_results = st.session_state.get("ng_engine_results", {})
     if engine_results:
         engine_rows = []
@@ -510,7 +518,7 @@ with tabs[7]:
 with tabs[8]:
     st.subheader("PERSISTENT PAPER JOURNAL")
     try:
-        ledger = PaperLedger(st.session_state.get("ng_ledger_path", "data/paper_ledger.sqlite3"))
+        journal_url = configured_paper_database_url()\n        ledger = PaperLedger(journal_url or st.session_state.get("ng_ledger_path", "data/paper_ledger.sqlite3"))
         summary = ledger.summary()
         j1, j2, j3 = st.columns(3)
         j1.metric("Realised net P&L", f"₹{summary['realised_net_pnl']:,.2f}")
