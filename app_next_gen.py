@@ -518,7 +518,8 @@ with tabs[7]:
 with tabs[8]:
     st.subheader("PERSISTENT PAPER JOURNAL")
     try:
-        journal_url = configured_paper_database_url()\n        ledger = PaperLedger(journal_url or st.session_state.get("ng_ledger_path", "data/paper_ledger.sqlite3"))
+        journal_url = configured_paper_database_url()
+        ledger = PaperLedger(journal_url or st.session_state.get("ng_ledger_path", "data/paper_ledger.sqlite3"))
         summary = ledger.summary()
         j1, j2, j3 = st.columns(3)
         j1.metric("Realised net P&L", f"₹{summary['realised_net_pnl']:,.2f}")
