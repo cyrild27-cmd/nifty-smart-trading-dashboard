@@ -26,7 +26,7 @@ INDEX_SEARCH = {
 def find_nearest_futures_contract(token, index_name, *, underlying_symbol=None, exchange=None):
 
     """
-    Find the nearest unexpired NSE futures contract.
+    Find the nearest unexpired contract for the supplied verified exchange and symbol.
     """
 
     if underlying_symbol is None or exchange is None:
@@ -40,7 +40,7 @@ def find_nearest_futures_contract(token, index_name, *, underlying_symbol=None, 
     }
 
     params = {
-        "query": INDEX_SEARCH[index_name],
+        "query": underlying_symbol,
         "exchanges": exchange,
         "segments": "FO",
         "instrument_types": "FUT",
