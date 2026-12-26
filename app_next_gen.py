@@ -161,7 +161,7 @@ with tabs[1]:
             "Status": "Tick received" if ltpc else ("Resolved; awaiting tick" if key else "Unresolved")
         })
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-with tabs[2]:
+with tabs[3]:
     st.subheader("Seven-engine playbook")
     st.write("The existing specialist engines and combined coordinator remain the analytical source of truth.")
     st.warning("Cross-index coordinator wiring is not yet enabled in this terminal. No master conviction score is displayed until each specialist has current, validated inputs.")
@@ -216,14 +216,14 @@ with tabs[2]:
             st.error(f"Chart data unavailable: {type(exc).__name__}: {exc}")
             st.info("Verify the token, instrument resolution and Upstox candle API access. No synthetic candles are generated.")
 
-with tabs[3]:
+with tabs[4]:
     st.subheader("Paper execution")
     st.write("Simulation only — this terminal does not send broker orders.")
     st.warning("Paper entry remains disabled until exact option contract resolution, fresh two-sided quote validation, risk checks and a persistent execution ledger are integrated.")
-with tabs[4]:
+with tabs[5]:
     st.subheader("Institutional flow")
     st.info("Futures OI, volume and market breadth require instrument-specific validated data. Missing fields remain unavailable, never zero.")
-with tabs[5]:
+with tabs[6]:
     st.subheader("Options chain and Greeks — broker sourced")
     st.caption("Read-only Upstox option contracts and option-chain snapshot. Expiry, strike, instrument key and lot size come from the broker response.")
     derivative_specs = [x for x in list_indexes()
@@ -263,13 +263,13 @@ with tabs[5]:
         except Exception as exc:
             st.error(f"Option-chain retrieval failed: {type(exc).__name__}: {exc}")
             st.info("Check token permissions, underlying support and Upstox API response. Missing data is not replaced with estimates.")
-with tabs[6]:
+with tabs[7]:
     st.subheader("Opportunity scanner")
     st.info("Observation mode remains active until cross-index engine validation is complete.")
-with tabs[7]:
+with tabs[8]:
     st.subheader("Review and journal")
     st.info("Persistent paper-trade journal integration remains pending.")
-with tabs[8]:
+with tabs[9]:
     st.subheader("Guardian")
     st.write("Safety policy: stale feed = no new entries; invalid bid/ask = no simulated fill; unresolved instrument = no subscription; no live broker order placement.")
     st.write("Stream status:", getattr(stream, "status", "DISCONNECTED") if stream else "DISCONNECTED")
