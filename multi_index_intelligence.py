@@ -17,9 +17,11 @@ from data_quality_engine import check_data_quality
 from automated_validation_engine import validate_candles
 from combined_intelligence_engine import build_combined_intelligence
 from market_news import fetch_market_news
+from upstox_options import fetch_option_contracts, fetch_option_chain
+from options_engine import analyse_option_chain, calculate_option_intelligence
 
 
-DERIVATIVE_INDEX_NAMES = {"NIFTY 50", "BANK NIFTY"}
+DERIVATIVE_INDEX_NAMES = {"NIFTY 50", "BANK NIFTY", "SENSEX", "NIFTY FINANCIAL SERVICES", "NIFTY MIDCAP SELECT"}
 
 
 def run_multi_index_analysis(token: str, resolved: dict[str, str],
@@ -74,13 +76,22 @@ def run_multi_index_analysis(token: str, resolved: dict[str, str],
         options = None
         if spec.display_name in DERIVATIVE_INDEX_NAMES:
             try:
-                futures = fetch_futures_analysis(token, spec.display_name, interval=5, lookback_days=25)
+                futures = fetch_futures_analysis(token, spec.display_name, interval=5, lookback_days=25,
+                    underlying_symbol={"NIFTY 50":"NIFTY","BANK NIFTY":"BANKNIFTY",
+                      "SENSEX":"SENSEX","NIFTY FINANCIAL SERVICES":"FINNIFTY",
+                      "NIFTY MIDCAP SELECT":"MIDCPNIFTY"}[spec.display_name],
+                    exchange=spec.exchange)
             except Exception as exc:
                 errors["futures"] = f"{type(exc).__name__}: {exc}"
             try:
-                expiries = fetch_option_expiries(token, spec.display_name)
+                contracts = fetch_option_contracts(token, resolved[spec.code])
+                expiries = sorted({str(row["_expiry_date"]) for row in contracts})
                 if expiries:
-                    options = fetch_complete_option_analysis(token, spec.display_name, expiries[0])
+                    chain = fetch_option_chain(token, resolved[spec.code], expiries[0])
+                    option_df = analyse_option_chain(chain)
+                    options = {"index_name": spec.display_name, "expiry": expiries[0],
+                               "option_chain": option_df,
+                               "intelligence": calculate_option_intelligence(option_df)}
             except Exception as exc:
                 errors["options"] = f"{type(exc).__name__}: {exc}"
 
