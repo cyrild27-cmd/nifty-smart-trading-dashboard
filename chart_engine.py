@@ -93,7 +93,8 @@ def add_candle_signal_labels(fig, events, max_labels=3):
     # at their exact candle coordinates even when adjacent.
     selected = []
     min_gap = 3
-    for event in reversed(list(events)):
+    recent_events = list(events)[-max(1, int(max_labels)):]
+    for event in reversed(recent_events):
         repetitive_nearby = any(
             str(event.get("label", "")) == str(item.get("label", ""))
             and str(event.get("side", "")) == str(item.get("side", ""))
