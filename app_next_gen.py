@@ -31,6 +31,17 @@ for key, default in {
     if key not in st.session_state:
         st.session_state[key] = default
 
+# Streamlit can retain Python objects in session_state across hot deployments.
+# Discard a stream created by an older adapter version before reading its fields.
+_existing_stream = st.session_state.get("ng_stream")
+if _existing_stream is not None and getattr(_existing_stream, "_api_version", None) != 2:
+    try:
+        _existing_stream.stop()
+    except Exception:
+        pass
+    st.session_state.ng_stream = None
+    st.session_state.ng_last_ticks = {}
+
 try:
     secret_token = st.secrets.get("UPSTOX_ACCESS_TOKEN", "")
 except Exception:
@@ -107,12 +118,15 @@ if stream:
             feeds = event.payload.get("feeds", {})
             if isinstance(feeds, dict):
                 st.session_state.ng_last_ticks.update(feeds)
-    if stream.status == "CONNECTED":
-        st.success(f"Upstox WebSocket connected | Last message: {stream.last_message_at or 'waiting for first tick'}")
-    elif stream.status == "ERROR":
-        st.error(f"Market feed error: {stream.last_error or 'Unknown connection error'}")
+    stream_status = getattr(stream, "status", "UNKNOWN")
+    last_message_at = getattr(stream, "last_message_at", None)
+    last_error = getattr(stream, "last_error", None)
+    if stream_status == "CONNECTED":
+        st.success(f"Upstox WebSocket connected | Last message: {last_message_at or 'waiting for first tick'}")
+    elif stream_status == "ERROR":
+        st.error(f"Market feed error: {last_error or 'Unknown connection error'}")
     else:
-        st.warning(f"Market feed status: {stream.status}. No paper entry is permitted until connection and fresh quotes are verified.")
+        st.warning(f"Market feed status: {stream_status}. No paper entry is permitted until connection and fresh quotes are verified.")
 else:
     st.warning("Market feed disconnected. No live signal or paper entry is permitted.")
 
@@ -200,5 +214,5 @@ with tabs[7]:
 with tabs[8]:
     st.subheader("Guardian")
     st.write("Safety policy: stale feed = no new entries; invalid bid/ask = no simulated fill; unresolved instrument = no subscription; no live broker order placement.")
-    st.write("Stream status:", stream.status if stream else "DISCONNECTED")
+    st.write("Stream status:", getattr(stream, "status", "DISCONNECTED") if stream else "DISCONNECTED")
     st.write("UTC now:", datetime.now(timezone.utc).isoformat())
