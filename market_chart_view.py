@@ -34,12 +34,17 @@ def build_market_chart(frame: pd.DataFrame, title: str, *,
         "EMA 9": ("ema9", "#2962FF"), "EMA 20": ("ema20", "#FF9800"),
         "EMA 50": ("ema50", "#AB47BC"), "EMA 200": ("ema200", "#26A69A"),
         "VWAP": ("vwap", "#E040FB"), "SuperTrend": ("supertrend", "#00A884"),
+        "Bollinger Bands": ("bb_upper", "#90A4AE"),
     }
     for label, (column, color) in overlay_map.items():
         if label in overlays and column in df and df[column].notna().any():
             fig.add_trace(go.Scatter(x=x, y=df[column], mode="lines", name=label,
-                                     line={"width": 1.35, "color": color},
+                                     line={"width": 1.25, "color": color, "dash": "dot" if label == "Bollinger Bands" else "solid"},
                                      connectgaps=False), row=1, col=1)
+            if label == "Bollinger Bands" and "bb_lower" in df:
+                fig.add_trace(go.Scatter(x=x, y=df["bb_lower"], mode="lines",
+                    name="Bollinger lower", line={"width":1.0,"color":color,"dash":"dot"},
+                    connectgaps=False, showlegend=False), row=1, col=1)
     if show_signals and {"ema9", "ema20", "supertrend_direction"}.issubset(df.columns):
         fast, slow, direction = df["ema9"], df["ema20"], df["supertrend_direction"]
         up = (fast.shift(1) <= slow.shift(1)) & (fast > slow) & (direction == 1)
