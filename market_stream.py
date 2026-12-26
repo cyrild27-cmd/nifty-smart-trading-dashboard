@@ -12,6 +12,25 @@ class StreamEvent:
     payload: Any
     received_at: str
 
+
+def extract_ltpc(payload: Any) -> dict[str, Any]:
+    """Extract an LTPC record from flat or nested Upstox V3 feed messages."""
+    if isinstance(payload, dict):
+        candidate = payload.get("ltpc")
+        if isinstance(candidate, dict) and candidate.get("ltp") is not None:
+            return candidate
+        for value in payload.values():
+            found = extract_ltpc(value)
+            if found:
+                return found
+    elif isinstance(payload, (list, tuple)):
+        for value in payload:
+            found = extract_ltpc(value)
+            if found:
+                return found
+    return {}
+
+
 class UpstoxV3Stream:
     def __init__(self, access_token: str, instrument_keys: Iterable[str], mode: str = "full"):
         token = str(access_token or "").strip()
