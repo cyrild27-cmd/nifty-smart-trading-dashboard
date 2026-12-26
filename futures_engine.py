@@ -15,19 +15,24 @@ FUTURES_SEARCH_URL = (
 
 
 INDEX_SEARCH = {
-    "NIFTY 50": "NIFTY",
-    "BANK NIFTY": "BANKNIFTY"
+    "NIFTY 50": ("NIFTY", "NSE"),
+    "BANK NIFTY": ("BANKNIFTY", "NSE"),
+    "SENSEX": ("SENSEX", "BSE"),
+    "NIFTY FINANCIAL SERVICES": ("FINNIFTY", "NSE"),
+    "NIFTY MIDCAP SELECT": ("MIDCPNIFTY", "NSE"),
 }
 
 
-def find_nearest_futures_contract(token, index_name):
+def find_nearest_futures_contract(token, index_name, *, underlying_symbol=None, exchange=None):
 
     """
     Find the nearest unexpired NSE futures contract.
     """
 
-    if index_name not in INDEX_SEARCH:
-        raise ValueError("Invalid trading index selected.")
+    if underlying_symbol is None or exchange is None:
+        if index_name not in INDEX_SEARCH:
+            raise ValueError("No verified futures mapping is configured for this index.")
+        underlying_symbol, exchange = INDEX_SEARCH[index_name]
 
     headers = {
         "Accept": "application/json",
@@ -36,7 +41,7 @@ def find_nearest_futures_contract(token, index_name):
 
     params = {
         "query": INDEX_SEARCH[index_name],
-        "exchanges": "NSE",
+        "exchanges": exchange,
         "segments": "FO",
         "instrument_types": "FUT",
         "page_number": 1,
@@ -72,7 +77,7 @@ def find_nearest_futures_contract(token, index_name):
             contract.get("underlying_symbol", "")
         ).upper()
 
-        expected = INDEX_SEARCH[index_name]
+        expected = underlying_symbol
 
         if underlying != expected:
             continue
@@ -312,7 +317,10 @@ def fetch_futures_analysis(
     token,
     index_name,
     interval=5,
-    lookback_days=25
+    lookback_days=25,
+    *,
+    underlying_symbol=None,
+    exchange=None
 ):
 
     """
@@ -327,7 +335,9 @@ def fetch_futures_analysis(
     # 1. Find nearest valid futures contract
     contract = find_nearest_futures_contract(
         token,
-        index_name
+        index_name,
+        underlying_symbol=underlying_symbol,
+        exchange=exchange
     )
 
     instrument_key = contract["instrument_key"]
