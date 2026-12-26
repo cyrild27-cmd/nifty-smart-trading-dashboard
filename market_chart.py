@@ -101,6 +101,10 @@ def add_technical_indicators(frame: pd.DataFrame) -> pd.DataFrame:
     close, high, low = df["close"], df["high"], df["low"]
     for period in (9, 20, 50, 200):
         df[f"ema{period}"] = close.ewm(span=period, adjust=False, min_periods=period).mean()
+    df["bb_mid"] = close.rolling(20, min_periods=20).mean()
+    bb_std = close.rolling(20, min_periods=20).std(ddof=0)
+    df["bb_upper"] = df["bb_mid"] + 2 * bb_std
+    df["bb_lower"] = df["bb_mid"] - 2 * bb_std
     delta = close.diff()
     gain, loss = delta.clip(lower=0), -delta.clip(upper=0)
     avg_gain = gain.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
