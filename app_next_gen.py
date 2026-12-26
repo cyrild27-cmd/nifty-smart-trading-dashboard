@@ -1,97 +1,158 @@
-"""Next Generation Indian Market Terminal (paper-only prototype entry point)."""
+"""Next Generation Indian Market Terminal — read-only data and paper-only workspace."""
 import os
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 import streamlit as st
 import pandas as pd
+from streamlit_autorefresh import st_autorefresh
 
 from market_universe import list_indexes
+from instrument_master import load_instrument_master, resolve_index
 from market_stream import UpstoxV3Stream
 
+IST = ZoneInfo("Asia/Kolkata")
 st.set_page_config(page_title="Next Generation Indian Market Intelligence", page_icon="📊", layout="wide")
 st.title("NEXT GENERATION INDIAN MARKET INTELLIGENCE")
 st.caption("NSE + BSE | Multi-index monitoring | Seven-engine integration workspace | Paper trading only")
 
+for key, default in {
+    "ng_stream": None, "ng_last_ticks": {}, "ng_master_rows": {},
+    "ng_master_loaded_at": {}, "ng_resolved": {}, "ng_selected": [],
+}.items():
+    if key not in st.session_state:
+        st.session_state[key] = default
+
+try:
+    secret_token = st.secrets.get("UPSTOX_ACCESS_TOKEN", "")
+except Exception:
+    secret_token = ""
 with st.sidebar:
     st.subheader("Market connection")
-    token = st.text_input("Upstox access token", type="password", value=os.getenv("UPSTOX_ACCESS_TOKEN", ""))
+    token = secret_token or st.text_input(
+        "Upstox access token", type="password",
+        value=os.getenv("UPSTOX_ACCESS_TOKEN", ""),
+        help="A saved Streamlit secret takes priority. Never share this token in chat or GitHub."
+    )
+    if secret_token:
+        st.success("Upstox token loaded from Streamlit Secrets.")
     feed_mode = st.selectbox("Feed mode", ["full", "ltpc"], index=0)
-    selected = st.multiselect("Verified index instruments", [x.code for x in list_indexes() if x.instrument_key],
-                              default=["NIFTY50", "BANKNIFTY", "INDIAVIX"])
-    st.caption("Unresolved instruments remain disabled until matched against the current broker instrument master.")
-    connect = st.button("Connect market feed", type="primary", disabled=not token or not selected)
-    disconnect = st.button("Disconnect feed")
+    refresh_master = st.button("Refresh NSE + BSE instrument masters")
+    st.caption("Only exact matches from the current broker instrument master can be subscribed.")
+    if refresh_master:
+        with st.spinner("Downloading current NSE and BSE instrument masters…"):
+            try:
+                for exchange in ("NSE", "BSE"):
+                    rows, loaded_at = load_instrument_master(exchange)
+                    st.session_state.ng_master_rows[exchange] = rows
+                    st.session_state.ng_master_loaded_at[exchange] = loaded_at
+                resolved = {}
+                for spec in list_indexes():
+                    rows = st.session_state.ng_master_rows.get(spec.exchange, [])
+                    record = resolve_index(rows, exchange=spec.exchange,
+                                           aliases=(spec.display_name, *spec.aliases))
+                    if record:
+                        resolved[spec.code] = record["instrument_key"]
+                st.session_state.ng_resolved = resolved
+                st.session_state.ng_selected = [
+                    code for code in ("NIFTY50", "BANKNIFTY", "SENSEX", "INDIAVIX")
+                    if code in resolved
+                ]
+                st.success(f"Instrument master refreshed. {len(resolved)} exact index matches resolved.")
+            except Exception as exc:
+                st.error(f"Instrument-master refresh failed: {type(exc).__name__}: {exc}")
+    for exchange, loaded_at in st.session_state.ng_master_loaded_at.items():
+        st.caption(f"{exchange} master loaded: {loaded_at}")
+    resolved_codes = list(st.session_state.ng_resolved)
+    selected = st.multiselect(
+        "Verified index instruments", resolved_codes,
+        default=[c for c in st.session_state.ng_selected if c in resolved_codes],
+        format_func=lambda c: next(x.display_name for x in list_indexes() if x.code == c)
+    )
+    st.session_state.ng_selected = selected
+    connect = st.button("Connect market feed", type="primary",
+                        disabled=not token or not selected or st.session_state.ng_stream is not None)
+    disconnect = st.button("Disconnect feed", disabled=st.session_state.ng_stream is None)
 
-if "ng_stream" not in st.session_state:
-    st.session_state.ng_stream = None
 if connect:
-    specs = {x.code: x for x in list_indexes()}
-    keys = [specs[c].instrument_key for c in selected if specs[c].instrument_key]
+    keys = [st.session_state.ng_resolved[c] for c in selected]
     try:
-        st.session_state.ng_stream = UpstoxV3Stream(token, keys, feed_mode)
-        st.session_state.ng_stream.start()
+        stream = UpstoxV3Stream(token, keys, feed_mode)
+        st.session_state.ng_stream = stream
+        stream.start()
         st.session_state.ng_last_ticks = {}
-        st.success("Connection requested. Confirm the feed status below before treating data as live.")
+        st.success("Connection requested. Waiting for Upstox WebSocket confirmation.")
     except Exception as exc:
-        st.error(f"Unable to start feed: {exc}")
+        st.session_state.ng_stream = None
+        st.error(f"Unable to start feed: {type(exc).__name__}: {exc}")
 if disconnect and st.session_state.ng_stream:
     st.session_state.ng_stream.stop()
     st.session_state.ng_stream = None
+    st.session_state.ng_last_ticks = {}
 
-events = []
-if st.session_state.ng_stream:
-    events = st.session_state.ng_stream.drain()
-    if "ng_last_ticks" not in st.session_state:
-        st.session_state.ng_last_ticks = {}
+stream = st.session_state.ng_stream
+if stream:
+    st_autorefresh(interval=2000, key="ng_feed_refresh")
+    events = stream.drain()
     for event in events:
         if event.kind == "message" and isinstance(event.payload, dict):
-            st.session_state.ng_last_ticks.update(event.payload.get("feeds", {}))
-    state = "CONNECTED" if any(e.kind == "open" for e in events) else "STREAM STARTED / VERIFYING"
-    errors = [e.payload for e in events if e.kind == "error"]
-    if errors:
-        st.error("; ".join(map(str, errors)))
-    st.info(f"Feed state: {state} | Last UI event: {events[-1].received_at if events else 'waiting'}")
+            feeds = event.payload.get("feeds", {})
+            if isinstance(feeds, dict):
+                st.session_state.ng_last_ticks.update(feeds)
+    if stream.status == "CONNECTED":
+        st.success(f"Upstox WebSocket connected | Last message: {stream.last_message_at or 'waiting for first tick'}")
+    elif stream.status == "ERROR":
+        st.error(f"Market feed error: {stream.last_error or 'Unknown connection error'}")
+    else:
+        st.warning(f"Market feed status: {stream.status}. No paper entry is permitted until connection and fresh quotes are verified.")
 else:
     st.warning("Market feed disconnected. No live signal or paper entry is permitted.")
 
 tabs = st.tabs(["PRE-MARKET", "MARKETS", "PLAYBOOK", "TRADE / PAPER", "FLOW", "OPTIONS / GREEKS", "SCANNER", "REVIEW / JOURNAL", "GUARDIAN"])
 with tabs[0]:
     st.subheader("Pre-market and session readiness")
-    st.write("Check market status, overnight context and scheduled events before enabling any practice setup.")
-    st.info("Market session calendar and news-event blackout integration are not yet connected.")
+    now = datetime.now(IST)
+    weekday = now.weekday() < 5
+    in_session = weekday and (now.hour, now.minute) >= (9, 15) and (now.hour, now.minute) <= (15, 30)
+    st.write(f"India local time: {now.strftime('%d %b %Y, %I:%M:%S %p IST')}")
+    st.metric("Indicative weekday session window", "Within hours" if in_session else "Outside regular hours")
+    st.info("Exchange holiday calendar, special sessions, overnight context and news-event blackout are not connected. Session status is therefore indicative only, not an exchange-confirmed market status.")
 with tabs[1]:
     st.subheader("Multi-index market watch")
-    specs = list_indexes()
-    tick_cache = st.session_state.get("ng_last_ticks", {})
-    rows=[]
-    for spec in specs:
-        key=spec.instrument_key
-        feed=tick_cache.get(key, {}) if key else {}
-        ltpc=feed.get("ltpc", {}) if isinstance(feed,dict) else {}
-        rows.append({"Index":spec.display_name,"Exchange":spec.exchange,"Instrument":key or "Resolve from master",
-                     "LTP":ltpc.get("ltp"),"Last trade timestamp":ltpc.get("ltt"),
-                     "Status":"Tick received" if ltpc else ("Configured" if key else "Unresolved")})
+    tick_cache = st.session_state.ng_last_ticks
+    rows = []
+    for spec in list_indexes():
+        key = st.session_state.ng_resolved.get(spec.code)
+        feed = tick_cache.get(key, {}) if key else {}
+        ltpc = feed.get("ltpc", {}) if isinstance(feed, dict) else {}
+        rows.append({
+            "Index": spec.display_name, "Exchange": spec.exchange,
+            "Instrument key": key or "Unresolved — refresh master",
+            "LTP": ltpc.get("ltp"), "Last trade timestamp": ltpc.get("ltt"),
+            "Status": "Tick received" if ltpc else ("Resolved; awaiting tick" if key else "Unresolved")
+        })
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 with tabs[2]:
     st.subheader("Seven-engine playbook")
-    st.write("The existing coordinator and specialist engines remain the source of analytical decisions.")
-    st.warning("Cross-index coordinator wiring is not yet enabled. No master conviction score is shown until each engine has current, validated inputs.")
+    st.write("The existing specialist engines and combined coordinator remain the analytical source of truth.")
+    st.warning("Cross-index coordinator wiring is not yet enabled in this terminal. No master conviction score is displayed until each specialist has current, validated inputs.")
 with tabs[3]:
     st.subheader("Paper execution")
-    st.write("This terminal build does not send broker orders.")
-    st.warning("Paper entry is intentionally disabled in this interface until the selected option contract has a fresh two-sided quote and the execution ledger is wired.")
+    st.write("Simulation only — this terminal does not send broker orders.")
+    st.warning("Paper entry remains disabled until exact option contract resolution, fresh two-sided quote validation, risk checks and a persistent execution ledger are integrated.")
 with tabs[4]:
     st.subheader("Institutional flow")
-    st.info("Futures OI, volume and market breadth require instrument-specific validated data. Missing fields are shown as unavailable, not zero.")
+    st.info("Futures OI, volume and market breadth require instrument-specific validated data. Missing fields remain unavailable, never zero.")
 with tabs[5]:
     st.subheader("Options and Greeks")
-    st.info("Option contracts must be resolved from current expiry and lot-size metadata. Do not infer strikes or lot sizes.")
+    st.info("Option contracts must be resolved from the current instrument master, expiry and lot-size metadata. No strikes or lot sizes are inferred.")
 with tabs[6]:
     st.subheader("Opportunity scanner")
-    st.info("Scanner remains in observation mode until cross-index engine validation is complete.")
+    st.info("Observation mode remains active until cross-index engine validation is complete.")
 with tabs[7]:
     st.subheader("Review and journal")
-    st.info("Persistent paper-trade journal integration is pending.")
+    st.info("Persistent paper-trade journal integration remains pending.")
 with tabs[8]:
     st.subheader("Guardian")
     st.write("Safety policy: stale feed = no new entries; invalid bid/ask = no simulated fill; unresolved instrument = no subscription; no live broker order placement.")
+    st.write("Stream status:", stream.status if stream else "DISCONNECTED")
     st.write("UTC now:", datetime.now(timezone.utc).isoformat())
