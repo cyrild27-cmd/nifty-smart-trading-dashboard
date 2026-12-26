@@ -319,7 +319,8 @@ with tabs[4]:
     st.write("Simulation only — no broker order endpoints are called.")
     st.warning("New entries require a live WebSocket option quote with positive two-sided depth, a fresh receive timestamp, verified contract lot size, sufficient virtual cash and risk approval.")
     try:
-        ledger = PaperLedger(st.session_state.get("ng_ledger_path", "data/paper_ledger.sqlite3"))
+        ledger_url = st.secrets.get("PAPER_DATABASE_URL", os.getenv("PAPER_DATABASE_URL", ""))
+        ledger = PaperLedger(ledger_url or st.session_state.get("ng_ledger_path", "data/paper_ledger.sqlite3"))
         initial_cash = st.number_input("Virtual starting capital (₹)", min_value=10000.0, value=100000.0, step=5000.0, key="ng_virtual_cash")
         max_risk = st.number_input("Maximum risk per trade (₹)", min_value=100.0, value=7500.0, step=250.0, key="ng_max_risk")
         closed = [x for x in ledger.trades() if x.get("status") == "CLOSED"]
@@ -510,7 +511,10 @@ with tabs[8]:
             st.dataframe(pd.DataFrame(trade_rows), use_container_width=True, hide_index=True)
         else:
             st.info("No paper trades recorded yet.")
-        st.caption("SQLite journal. For durable cloud retention, place the database on a persistent mounted volume and back it up.")
+        if ledger.is_postgres:
+            st.success("Persistent PostgreSQL journal connected. Keep database credentials in Streamlit Secrets and enable provider backups.")
+        else:
+            st.warning("Local SQLite journal only: Streamlit Cloud redeploys may erase this data. Configure PAPER_DATABASE_URL with a managed PostgreSQL database for durable cloud retention.")
     except Exception as journal_error:
         st.error(f"Paper journal unavailable: {type(journal_error).__name__}: {journal_error}")
 with tabs[9]:
