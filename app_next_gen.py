@@ -344,8 +344,22 @@ with tabs[7]:
     st.subheader("OPPORTUNITY SCANNER")
     st.info("Observation mode remains active until cross-index engine validation is complete.")
 with tabs[8]:
-    st.subheader("TRADE JOURNAL")
-    st.info("Persistent paper-trade journal integration remains pending.")
+    st.subheader("PERSISTENT PAPER JOURNAL")
+    try:
+        ledger = PaperLedger(st.session_state.get("ng_ledger_path", "data/paper_ledger.sqlite3"))
+        summary = ledger.summary()
+        j1, j2, j3 = st.columns(3)
+        j1.metric("Realised net P&L", f"₹{summary['realised_net_pnl']:,.2f}")
+        j2.metric("Closed trades", summary["closed_trades"])
+        j3.metric("Open trades", summary["open_trades"])
+        trade_rows = ledger.trades()
+        if trade_rows:
+            st.dataframe(pd.DataFrame(trade_rows), use_container_width=True, hide_index=True)
+        else:
+            st.info("No paper trades recorded yet.")
+        st.caption("SQLite journal. For durable cloud retention, place the database on a persistent mounted volume and back it up.")
+    except Exception as journal_error:
+        st.error(f"Paper journal unavailable: {type(journal_error).__name__}: {journal_error}")
 with tabs[9]:
     st.subheader("SYSTEM GUARDIAN")
     st.write("Safety policy: stale feed = no new entries; invalid bid/ask = no simulated fill; unresolved instrument = no subscription; no live broker order placement.")
