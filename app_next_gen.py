@@ -12,6 +12,10 @@ from market_stream import UpstoxV3Stream, extract_ltpc
 from upstox_options import fetch_option_contracts, fetch_option_chain, option_chain_frame
 from market_chart import fetch_upstox_candles, add_technical_indicators
 from market_chart_view import build_market_chart
+from live_market_state import apply_ltp_tick
+from paper_ledger import PaperLedger
+from historical_replay import replay_ema_supertrend
+from engine_coordinator import coordinate_indices
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -250,6 +254,16 @@ with tabs[2]:
         try:
             with st.spinner("Loading and validating Upstox candles…"):
                 chart_df, chart_source = cached_chart_data(token, chart_key, chart_tf)
+            chart_df = chart_df.copy()
+            latest_tick = extract_ltpc(st.session_state.ng_last_ticks.get(chart_key, {}))
+            tick_received = st.session_state.ng_tick_received_at.get(chart_key)
+            if latest_tick and tick_received and chart_tf != "1D":
+                try:
+                    chart_df = apply_ltp_tick(chart_df, latest_tick, int(chart_tf), tick_received)
+                    chart_df = add_technical_indicators(chart_df)
+                    chart_source += " + WebSocket LTP candle update"
+                except (TypeError, ValueError) as tick_error:
+                    st.warning(f"Live tick not applied to chart: {tick_error}")
             if len(chart_df) < 30:
                 st.warning(f"Only {len(chart_df)} valid candles returned. Longer-period indicators may not be ready.")
             latest = chart_df.iloc[-1]
