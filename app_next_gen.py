@@ -8,7 +8,7 @@ from streamlit_autorefresh import st_autorefresh
 
 from market_universe import list_indexes
 from instrument_master import load_instrument_master, resolve_index
-from market_stream import UpstoxV3Stream
+from market_stream import UpstoxV3Stream, extract_ltpc
 from upstox_options import fetch_option_contracts, fetch_option_chain, option_chain_frame
 from market_chart import fetch_upstox_candles, add_technical_indicators
 from market_chart_view import build_market_chart
@@ -187,29 +187,13 @@ with tabs[0]:
 with tabs[1]:
     st.subheader("MARKET WATCH")
     tick_cache = st.session_state.ng_last_ticks
-    def find_ltpc(node):
-        """Read LTPC from flat and nested Upstox V3 feed payloads."""
-        if isinstance(node, dict):
-            candidate = node.get("ltpc")
-            if isinstance(candidate, dict) and candidate.get("ltp") is not None:
-                return candidate
-            for value in node.values():
-                found = find_ltpc(value)
-                if found:
-                    return found
-        elif isinstance(node, list):
-            for value in node:
-                found = find_ltpc(value)
-                if found:
-                    return found
-        return {}
 
     rows = []
     now_ist = datetime.now(IST)
     for spec in list_indexes():
         key = st.session_state.ng_resolved.get(spec.code)
         feed = tick_cache.get(key, {}) if key else {}
-        ltpc = find_ltpc(feed)
+        ltpc = extract_ltpc(feed)
         received_at = st.session_state.ng_tick_received_at.get(key) if key else None
         age_seconds = (now_ist - received_at).total_seconds() if received_at else None
         if not key:
