@@ -16,6 +16,7 @@ from live_market_state import apply_ltp_tick
 from paper_ledger import PaperLedger
 from paper_execution import open_long_option, mark_position, close_position, PaperPosition, validate_quote
 from historical_replay import replay_ema_supertrend
+from veteran_strategies import evaluate_veteran_strategies
 from engine_coordinator import coordinate_indices
 from multi_index_intelligence import run_multi_index_analysis
 
@@ -189,7 +190,7 @@ if stream:
 else:
     st.warning("Market feed disconnected. No live signal or paper entry is permitted.")
 
-tabs = st.tabs(["OVERVIEW", "MARKETS", "CHARTS", "PLAYBOOK", "PAPER", "FLOW", "OPTIONS", "SCANNER", "JOURNAL", "GUARDIAN"])
+tabs = st.tabs(["OVERVIEW", "MARKETS", "CHARTS", "PLAYBOOK", "PAPER", "FLOW", "OPTIONS", "SCANNER", "JOURNAL", "GUARDIAN", "VETERAN STRATEGIES"])
 with tabs[0]:
     st.subheader("SESSION READINESS")
     now = datetime.now(IST)
@@ -531,3 +532,62 @@ with tabs[9]:
     st.write("Safety policy: stale feed = no new entries; invalid bid/ask = no simulated fill; unresolved instrument = no subscription; no live broker order placement.")
     st.write("Stream status:", getattr(stream, "status", "DISCONNECTED") if stream else "DISCONNECTED")
     st.write("UTC now:", datetime.now(timezone.utc).isoformat())
+
+
+
+with tabs[10]:
+    st.subheader("VETERAN STRATEGIES · BULLISH & BEARISH RESEARCH")
+    st.caption("Publicly documented strategy archetypes translated into transparent rules. Research scanner only; no profitability promise or trade approval.")
+    strategy_specs = [x for x in list_indexes() if x.code in st.session_state.ng_resolved]
+    if not token or not strategy_specs:
+        st.info("Load your protected Upstox token and resolve current NSE/BSE instruments to scan strategies.")
+    else:
+        strategy_labels = {x.display_name: x for x in strategy_specs}
+        default_strategy = next((x.display_name for x in strategy_specs if x.code == "NIFTY50"), strategy_specs[0].display_name)
+        sc1, sc2 = st.columns([2, 1])
+        with sc1:
+            strategy_name = st.selectbox("Index to scan", list(strategy_labels), index=list(strategy_labels).index(default_strategy), key="ng_veteran_index")
+        with sc2:
+            strategy_tf = st.selectbox("Strategy timeframe", ["3", "5", "15", "30", "60"], index=1, key="ng_veteran_tf")
+        if st.button("SCAN BULLISH + BEARISH STRATEGIES", type="primary", key="ng_veteran_scan"):
+            try:
+                chosen = strategy_labels[strategy_name]
+                with st.spinner("Loading verified Upstox candles and scoring strategy conditions…"):
+                    raw_strategy, strategy_source = cached_chart_data(token, st.session_state.ng_resolved[chosen.code], strategy_tf)
+                    st.session_state["ng_veteran_result"] = evaluate_veteran_strategies(raw_strategy)
+                    st.session_state["ng_veteran_source"] = strategy_source
+                    st.session_state["ng_veteran_instrument"] = strategy_name
+            except Exception as strategy_error:
+                st.session_state.pop("ng_veteran_result", None)
+                st.error(f"Strategy scan unavailable: {type(strategy_error).__name__}: {strategy_error}")
+        result = st.session_state.get("ng_veteran_result")
+        if result:
+            st.caption(f"Last scan: {st.session_state.get('ng_veteran_instrument', '—')} · source: {st.session_state.get('ng_veteran_source', '—')} · closed candle: {result.get('candle_time', '—')}")
+            if result.get("status") != "RESEARCH ONLY":
+                st.warning(result.get("message", "Insufficient data."))
+            else:
+                bullish_rows = [x for x in result["strategies"] if x["direction"] == "BULLISH"]
+                bearish_rows = [x for x in result["strategies"] if x["direction"] == "BEARISH"]
+                best_bull = max(bullish_rows, key=lambda x: x["score"])
+                best_bear = max(bearish_rows, key=lambda x: x["score"])
+                b1, b2, b3 = st.columns(3)
+                b1.metric("Best bullish candidate", f"{best_bull['score']}/5", best_bull["signal"])
+                b2.metric("Best bearish candidate", f"{best_bear['score']}/5", best_bear["signal"])
+                b3.metric("Overall direction", result.get("direction", "WAIT"))
+                st.dataframe(pd.DataFrame([{
+                    "Strategy": x["strategy"], "Direction": x["direction"],
+                    "Score": f"{x['score']}/5", "Status": x["signal"],
+                    "Volume ratio": x["volume_ratio"], "Closed candle": x["candle_time"],
+                } for x in result["strategies"]]), use_container_width=True, hide_index=True)
+                for item in result["strategies"]:
+                    with st.expander(f"{item['direction']} · {item['strategy']} · {item['score']}/5"):
+                        st.write("Five checks (in order):", item["criteria"])
+                        st.write("Signal:", item["signal"])
+                st.info(result["message"])
+                st.caption(result["methodology"])
+        else:
+            st.info("Choose an index and timeframe, then run the scan. No signal is generated until validated candles are available.")
+    st.markdown("**Bullish playbooks:** trend pullback, VWAP reclaim, opening-range breakout, 20-candle range breakout.")
+    st.markdown("**Bearish playbooks:** trend pullback, VWAP rejection, opening-range breakdown, 20-candle range breakdown.")
+    st.markdown("Research notes and public sources: [VETERAN_STRATEGY_RESEARCH.md](https://github.com/cyrild27-cmd/nifty-smart-trading-dashboard/blob/next-gen-development/VETERAN_STRATEGY_RESEARCH.md).")
+    st.warning("A 4/5 score is only a candidate screen. It is not a tested edge, CE/PE instruction, paper-trade approval, or live-order signal. Option strategy validation, execution costs and walk-forward tests remain outstanding.")
