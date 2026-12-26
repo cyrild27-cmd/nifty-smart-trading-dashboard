@@ -88,11 +88,19 @@ def add_candle_signal_labels(fig, events, max_labels=3):
     if fig is None or not events:
         return fig
 
-    # Keep only separated events so adjacent signals do not become unreadable.
+    # Suppress only repetitive same-side/same-label clusters. Distinct
+    # events (for example BUY PE, BUY CE, FAILED DOWN) must remain visible
+    # at their exact candle coordinates even when adjacent.
     selected = []
     min_gap = 3
     for event in reversed(list(events)):
-        if not selected or all(abs(int(event["x"]) - int(item["x"])) >= min_gap for item in selected):
+        repetitive_nearby = any(
+            str(event.get("label", "")) == str(item.get("label", ""))
+            and str(event.get("side", "")) == str(item.get("side", ""))
+            and abs(int(event["x"]) - int(item["x"])) < min_gap
+            for item in selected
+        )
+        if not repetitive_nearby:
             selected.append(event)
         if len(selected) >= max(1, int(max_labels)):
             break
