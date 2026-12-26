@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timezone, timedelta
-from paper_execution import validate_quote, open_long_option, mark_position
+from paper_execution import validate_quote, open_long_option, mark_position, close_position
 
 def quote(bid=99.0, ask=100.0, age=0):
     return {"bid": bid, "ask": ask, "bid_qty": 10, "ask_qty": 10,
@@ -29,6 +29,23 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertEqual(p.status,"CLOSED")
         self.assertEqual(p.exit_price,94)
         self.assertEqual(p.exit_reason,"STOP_LOSS")
+
+    def test_manual_sell_closes_at_bid_and_records_net_pnl(self):
+        p,_=open_long_option(instrument_key="x",quote=quote(),quantity=20,lot_size=20,
+          stop_loss=90,target=130,virtual_cash=5000,max_risk=300)
+        p,msg=close_position(p,quote(bid=105,ask=106),exit_slippage_per_unit=0.05,exit_charge_rate=0.001)
+        self.assertEqual(p.status,"CLOSED")
+        self.assertEqual(p.exit_reason,"MANUAL_SELL")
+        self.assertAlmostEqual(p.exit_price,104.95)
+        self.assertLess(p.net_pnl,p.gross_pnl)
+        self.assertIn("no broker order",msg)
+
+    def test_manual_sell_rejects_stale_quote(self):
+        p,_=open_long_option(instrument_key="x",quote=quote(),quantity=20,lot_size=20,
+          stop_loss=90,target=130,virtual_cash=5000,max_risk=300)
+        p,msg=close_position(p,quote(age=20))
+        self.assertEqual(p.status,"OPEN")
+        self.assertIn("stale",msg.lower())
 
     def test_rejects_crossed_quote(self):
         self.assertFalse(validate_quote(quote(bid=101,ask=100))[0])
