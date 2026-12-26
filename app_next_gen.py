@@ -14,7 +14,7 @@ from market_chart import fetch_upstox_candles, add_technical_indicators
 from market_chart_view import build_market_chart
 from live_market_state import apply_ltp_tick
 from paper_ledger import PaperLedger
-from paper_execution import open_long_option, mark_position, PaperPosition, validate_quote
+from paper_execution import open_long_option, mark_position, close_position, PaperPosition, validate_quote
 from historical_replay import replay_ema_supertrend
 from engine_coordinator import coordinate_indices
 from multi_index_intelligence import run_multi_index_analysis
@@ -276,6 +276,7 @@ with tabs[2]:
             default=["EMA 9", "EMA 20", "EMA 50", "VWAP", "SuperTrend"],
             key="ng_chart_overlays",
         )
+        visible_candles = st.select_slider("Candles on screen", options=[40, 60, 80, 100, 120], value=60, key="ng_visible_candles")
         show_chart_signals = st.checkbox("Show confirmed technical BUY / SELL markers", value=True, key="ng_chart_signals")
         if chart_refresh:
             cached_chart_data.clear()
@@ -300,7 +301,7 @@ with tabs[2]:
             m2.metric("RSI 14", "Unavailable" if pd.isna(latest.get("rsi14")) else f"{float(latest['rsi14']):.1f}")
             m3.metric("ATR 14", "Unavailable" if pd.isna(latest.get("atr14")) else f"{float(latest['atr14']):.2f}")
             m4.metric("Candles", f"{len(chart_df):,}")
-            chart_fig = build_market_chart(chart_df, f"{chart_label} · {chart_tf} · Upstox V3", overlays=chart_overlays, show_signals=show_chart_signals)
+            chart_fig = build_market_chart(chart_df, f"{chart_label} · {chart_tf} · Upstox V3", overlays=chart_overlays, show_signals=show_chart_signals, max_candles=int(visible_candles))
             st.plotly_chart(chart_fig, use_container_width=True, config={
                 "displayModeBar": True, "displaylogo": False, "scrollZoom": True,
                 "responsive": True, "modeBarButtonsToRemove": ["lasso2d", "select2d"],
@@ -308,7 +309,7 @@ with tabs[2]:
             })
             st.caption(f"Data source: {chart_source}. Latest candle: {latest['time']}. Cache refresh interval: 60 seconds.")
             st.caption("EMA, VWAP, SuperTrend and Bollinger overlays are plotted over the candles. RSI and MACD remain in lower panels because they use different scales. Confirmed BUY/SELL labels use closed candles only; the forming candle is excluded.")
-            st.caption("Upstox OHLC snapshot · 60-second cache. WebSocket tick-to-candle integration is still pending, so this is not yet a tick-by-tick live chart.")
+            st.caption(f"Showing the latest {min(len(chart_df), int(visible_candles))} candles. Historical OHLC is cached for 60 seconds; WebSocket LTP updates the active candle only. This is not exchange-complete tick-by-tick OHLC.")
         except Exception as exc:
             st.error(f"Chart data unavailable: {type(exc).__name__}: {exc}")
             st.info("Verify the token, instrument resolution and Upstox candle API access. No synthetic candles are generated.")
@@ -373,7 +374,8 @@ with tabs[4]:
                     stop_price = st.number_input("Stop-loss premium", min_value=0.05, value=float(stop_default), step=0.05, key="ng_paper_sl")
                     target_default = entry_ask + (entry_ask-stop_price)*3 if entry_ask and stop_price < entry_ask else 1.5
                     target_price = st.number_input("Target premium (1:3 template)", min_value=0.10, value=float(max(target_default,0.10)), step=0.05, key="ng_paper_target")
-                    if st.button("OPEN PAPER BUY", type="primary", key="ng_open_paper",
+                    trade_action = f"BUY {str(contract.get('instrument_type', '')).upper()} — OPEN PAPER POSITION"
+                    if st.button(trade_action, type="primary", key="ng_open_paper",
                                  disabled=not valid or not executable or available_cash <= 0):
                         position, message = open_long_option(
                             instrument_key=option_key, quote=executable, quantity=quantity, lot_size=lot_size,
@@ -398,9 +400,29 @@ with tabs[4]:
                 if updated.status == "CLOSED":
                     ledger.record_update(updated)
                     st.success(f"{updated.exit_reason} executed in simulation · Net P&L ₹{updated.net_pnl:,.2f}")
-        if opened:
-            st.subheader("Open positions")
-            st.dataframe(pd.DataFrame(ledger.trades("OPEN")), use_container_width=True, hide_index=True)
+        current_open = ledger.trades("OPEN")
+        if current_open:
+            st.subheader("Open positions · SELL / CLOSE")
+            for record in current_open:
+                position = PaperPosition(**record)
+                feed = st.session_state.ng_last_ticks.get(position.instrument_key, {})
+                received = st.session_state.ng_tick_received_at.get(position.instrument_key)
+                close_quote = extract_best_quote(feed, received.isoformat() if received else None)
+                quote_ok, close_reason = validate_quote(close_quote, 5.0) if close_quote else (False, "No fresh two-sided quote.")
+                st.write(f"{position.instrument_key} · Qty {position.quantity} · Entry ₹{position.entry_price:.2f} · SL ₹{position.stop_loss:.2f} · Target ₹{position.target:.2f}")
+                if st.button(f"SELL / CLOSE PAPER POSITION · {position.trade_id[:8]}",
+                              key=f"ng_close_{position.trade_id}", disabled=not quote_ok):
+                    closed_position, close_message = close_position(
+                        position, close_quote, exit_slippage_per_unit=0.05, exit_charge_rate=0.0005)
+                    if closed_position.status == "CLOSED":
+                        ledger.record_update(closed_position)
+                        st.success(f"{close_message} · Net P&L ₹{closed_position.net_pnl:,.2f}")
+                        st.rerun()
+                    else:
+                        st.error(close_message)
+                if not quote_ok:
+                    st.caption(f"Manual sell blocked: {close_reason}")
+            st.dataframe(pd.DataFrame(current_open), use_container_width=True, hide_index=True)
     except Exception as paper_error:
         st.error(f"Paper trading is blocked safely: {type(paper_error).__name__}: {paper_error}")
 with tabs[5]:
