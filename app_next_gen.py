@@ -10,6 +10,8 @@ from market_universe import list_indexes
 from instrument_master import load_instrument_master, resolve_index
 from market_stream import UpstoxV3Stream
 from upstox_options import fetch_option_contracts, fetch_option_chain, option_chain_frame
+from market_chart import fetch_upstox_candles, add_technical_indicators
+from market_chart_view import build_market_chart
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -20,6 +22,11 @@ def cached_option_contracts(token: str, underlying_key: str):
 @st.cache_data(ttl=30, show_spinner=False)
 def cached_option_chain(token: str, underlying_key: str, expiry: str):
     return option_chain_frame(fetch_option_chain(token, underlying_key, expiry))
+
+@st.cache_data(ttl=60, show_spinner=False)
+def cached_chart_data(token: str, instrument_key: str, timeframe: str):
+    candles, source = fetch_upstox_candles(token, instrument_key, timeframe)
+    return add_technical_indicators(candles), source
 st.set_page_config(page_title="Next Generation Indian Market Intelligence", page_icon="📊", layout="wide")
 st.title("NEXT GENERATION INDIAN MARKET INTELLIGENCE")
 st.caption("NSE + BSE | Multi-index monitoring | Seven-engine integration workspace | Paper trading only")
@@ -130,7 +137,7 @@ if stream:
 else:
     st.warning("Market feed disconnected. No live signal or paper entry is permitted.")
 
-tabs = st.tabs(["PRE-MARKET", "MARKETS", "PLAYBOOK", "TRADE / PAPER", "FLOW", "OPTIONS / GREEKS", "SCANNER", "REVIEW / JOURNAL", "GUARDIAN"])
+tabs = st.tabs(["PRE-MARKET", "MARKETS", "LIVE CHARTS", "PLAYBOOK", "TRADE / PAPER", "FLOW", "OPTIONS / GREEKS", "SCANNER", "REVIEW / JOURNAL", "GUARDIAN"])
 with tabs[0]:
     st.subheader("Pre-market and session readiness")
     now = datetime.now(IST)
@@ -158,6 +165,57 @@ with tabs[2]:
     st.subheader("Seven-engine playbook")
     st.write("The existing specialist engines and combined coordinator remain the analytical source of truth.")
     st.warning("Cross-index coordinator wiring is not yet enabled in this terminal. No master conviction score is displayed until each specialist has current, validated inputs.")
+with tabs[2]:
+    st.subheader("Live charts — interactive technical workspace")
+    st.caption("Upstox V3 OHLC candles with interactive zoom, pan, crosshair, volume, EMA, VWAP, SuperTrend, RSI and MACD. Technical markers are closed-candle triggers, not seven-engine trade approval.")
+    chart_specs = [x for x in list_indexes() if x.code in st.session_state.ng_resolved]
+    if not token:
+        st.warning("Load your Upstox access token through Streamlit Secrets to retrieve chart candles.")
+    elif not chart_specs:
+        st.warning("Refresh NSE + BSE instrument masters first. Only verified index instruments can be charted.")
+    else:
+        chart_labels = {x.display_name: x for x in chart_specs}
+        chart_default = next((x.display_name for x in chart_specs if x.code == "NIFTY50"), chart_specs[0].display_name)
+        c1, c2, c3 = st.columns([2, 1, 1])
+        with c1:
+            chart_label = st.selectbox("Chart instrument", list(chart_labels), index=list(chart_labels).index(chart_default), key="ng_chart_index")
+        with c2:
+            chart_tf = st.selectbox("Timeframe", ["1", "3", "5", "15", "30", "60", "1D"], index=2, key="ng_chart_tf")
+        with c3:
+            chart_refresh = st.button("Refresh chart", key="ng_chart_refresh", type="primary")
+        selected_chart_spec = chart_labels[chart_label]
+        chart_key = st.session_state.ng_resolved[selected_chart_spec.code]
+        chart_overlays = st.multiselect(
+            "Price overlays",
+            ["EMA 9", "EMA 20", "EMA 50", "EMA 200", "VWAP", "SuperTrend"],
+            default=["EMA 9", "EMA 20", "EMA 50", "VWAP", "SuperTrend"],
+            key="ng_chart_overlays",
+        )
+        show_chart_signals = st.checkbox("Show confirmed technical BUY / SELL markers", value=True, key="ng_chart_signals")
+        if chart_refresh:
+            cached_chart_data.clear()
+        try:
+            with st.spinner("Loading and validating Upstox candles…"):
+                chart_df, chart_source = cached_chart_data(token, chart_key, chart_tf)
+            if len(chart_df) < 30:
+                st.warning(f"Only {len(chart_df)} valid candles returned. Longer-period indicators may not be ready.")
+            latest = chart_df.iloc[-1]
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Latest close", f"{float(latest['close']):,.2f}")
+            m2.metric("RSI 14", "Unavailable" if pd.isna(latest.get("rsi14")) else f"{float(latest['rsi14']):.1f}")
+            m3.metric("ATR 14", "Unavailable" if pd.isna(latest.get("atr14")) else f"{float(latest['atr14']):.2f}")
+            m4.metric("Candles", f"{len(chart_df):,}")
+            chart_fig = build_market_chart(chart_df, f"{chart_label} · {chart_tf} · Upstox V3", overlays=chart_overlays, show_signals=show_chart_signals)
+            st.plotly_chart(chart_fig, use_container_width=True, config={
+                "displayModeBar": True, "displaylogo": False, "scrollZoom": True,
+                "responsive": True, "modeBarButtonsToRemove": ["lasso2d", "select2d"],
+            })
+            st.caption(f"Data source: {chart_source}. Latest candle: {latest['time']}. Cache refresh interval: 60 seconds.")
+            st.info("This chart uses broker OHLC candle snapshots, not a TradingView-grade tick-by-tick chart engine. The WebSocket feed is separately monitored; the forming candle is not updated from ticks in this release. The last candle is excluded from signal markers because it may still be forming.")
+        except Exception as exc:
+            st.error(f"Chart data unavailable: {type(exc).__name__}: {exc}")
+            st.info("Verify the token, instrument resolution and Upstox candle API access. No synthetic candles are generated.")
+
 with tabs[3]:
     st.subheader("Paper execution")
     st.write("Simulation only — this terminal does not send broker orders.")
