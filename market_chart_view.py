@@ -8,10 +8,13 @@ from plotly.subplots import make_subplots
 
 def build_market_chart(frame: pd.DataFrame, title: str, *,
                        overlays=("EMA 9", "EMA 20", "EMA 50", "VWAP", "SuperTrend"),
-                       show_signals=True):
+                       show_signals=True, max_candles: int = 80):
     if frame is None or frame.empty:
         raise ValueError("No candle data to chart.")
     df = frame.copy().sort_values("time").reset_index(drop=True)
+    # Keep the chart readable on mobile; metrics still use the full fetched frame.
+    max_candles = max(20, min(int(max_candles), 300))
+    df = df.tail(max_candles).reset_index(drop=True)
     has_volume = "volume" in df and pd.to_numeric(df["volume"], errors="coerce").fillna(0).sum() > 0
     rows = 4 if has_volume else 3
     heights = [0.58, 0.14, 0.14, 0.14] if has_volume else [0.64, 0.18, 0.18]
@@ -55,23 +58,25 @@ def build_market_chart(frame: pd.DataFrame, title: str, *,
             down.iloc[-1] = False
         buy = df[up.fillna(False)].copy()
         sell = df[down.fillna(False)].copy()
-        # Compact labels sit just outside candle wicks; ATR spacing avoids overlap.
+        # Compact B/S tags reduce visual obstruction; hover text retains full meaning.
         atr = pd.to_numeric(df.get("atr14", pd.Series(index=df.index, dtype=float)), errors="coerce")
-        pad = atr.fillna((df["high"] - df["low"]).rolling(10, min_periods=1).mean()).fillna(0) * 0.22
+        pad = atr.fillna((df["high"] - df["low"]).rolling(10, min_periods=1).mean()).fillna(0) * 0.12
         if not buy.empty:
+            buy = buy.tail(6)
             buy_y = buy["low"] - pad.loc[buy.index]
             fig.add_trace(go.Scatter(x=buy["time"], y=buy_y, mode="markers+text",
-                text=["BUY"] * len(buy), textposition="bottom center",
-                textfont={"size":9,"color":"#089981"}, cliponaxis=False,
-                name="Confirmed technical BUY", marker={"symbol":"triangle-up","size":8,"color":"#089981"},
+                text=["B"] * len(buy), textposition="bottom center",
+                textfont={"size":8,"color":"#089981"}, cliponaxis=True,
+                name="Technical BUY (B)", marker={"symbol":"triangle-up","size":7,"color":"#089981"},
                 hovertemplate="CONFIRMED technical BUY · closed candle<br>%{x}<br>Marker %{y:.2f}<extra></extra>"),
                 row=1,col=1)
         if not sell.empty:
+            sell = sell.tail(6)
             sell_y = sell["high"] + pad.loc[sell.index]
             fig.add_trace(go.Scatter(x=sell["time"], y=sell_y, mode="markers+text",
-                text=["SELL"] * len(sell), textposition="top center",
-                textfont={"size":9,"color":"#F23645"}, cliponaxis=False,
-                name="Confirmed technical SELL", marker={"symbol":"triangle-down","size":8,"color":"#F23645"},
+                text=["S"] * len(sell), textposition="top center",
+                textfont={"size":8,"color":"#F23645"}, cliponaxis=True,
+                name="Technical SELL (S)", marker={"symbol":"triangle-down","size":7,"color":"#F23645"},
                 hovertemplate="CONFIRMED technical SELL · closed candle<br>%{x}<br>Marker %{y:.2f}<extra></extra>"),
                 row=1,col=1)
     rsi_row = 3 if has_volume else 2
@@ -96,7 +101,7 @@ def build_market_chart(frame: pd.DataFrame, title: str, *,
                                  line={"color":"#FF9800","width":1.2}),row=macd_row,col=1)
     fig.update_layout(
         title={"text":title,"x":0.01,"xanchor":"left"},
-        template="plotly_dark", height=720, autosize=True,
+        template="plotly_dark", height=680, autosize=True,
         margin={"l":18,"r":18,"t":82,"b":24},
         hovermode="x unified", dragmode="pan",
         xaxis_rangeslider_visible=False,
