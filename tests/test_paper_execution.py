@@ -1,0 +1,37 @@
+import unittest
+from datetime import datetime, timezone, timedelta
+from paper_execution import validate_quote, open_long_option, mark_position
+
+def quote(bid=99.0, ask=100.0, age=0):
+    return {"bid": bid, "ask": ask, "bid_qty": 10, "ask_qty": 10,
+            "timestamp": (datetime.now(timezone.utc)-timedelta(seconds=age)).isoformat()}
+
+class PaperExecutionTests(unittest.TestCase):
+    def test_rejects_stale_and_one_sided_quotes(self):
+        self.assertFalse(validate_quote({"bid": 99, "ask": 100, "timestamp": quote()["timestamp"]}, 5)[0] is False)
+        q=quote(age=20)
+        self.assertFalse(validate_quote(q, 5)[0])
+        q.pop("ask")
+        self.assertFalse(validate_quote(q)[0])
+
+    def test_entry_uses_ask_and_checks_cash_and_risk(self):
+        p,msg=open_long_option(instrument_key="NSE_FO|x", quote=quote(), quantity=20, lot_size=20,
+          stop_loss=90, target=130, virtual_cash=5000, max_risk=300)
+        self.assertIsNotNone(p)
+        self.assertEqual(p.entry_price,100)
+        self.assertIsNone(open_long_option(instrument_key="x",quote=quote(),quantity=20,lot_size=20,
+          stop_loss=90,target=130,virtual_cash=1000,max_risk=300)[0])
+
+    def test_exit_uses_bid_and_stop_loss(self):
+        p,_=open_long_option(instrument_key="x",quote=quote(),quantity=20,lot_size=20,
+          stop_loss=95,target=120,virtual_cash=5000,max_risk=200)
+        p,msg=mark_position(p,quote(bid=94,ask=95))
+        self.assertEqual(p.status,"CLOSED")
+        self.assertEqual(p.exit_price,94)
+        self.assertEqual(p.exit_reason,"STOP_LOSS")
+
+    def test_rejects_crossed_quote(self):
+        self.assertFalse(validate_quote(quote(bid=101,ask=100))[0])
+
+if __name__ == "__main__":
+    unittest.main()
