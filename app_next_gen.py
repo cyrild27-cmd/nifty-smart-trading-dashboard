@@ -17,6 +17,7 @@ from paper_ledger import PaperLedger
 from paper_execution import open_long_option, mark_position, close_position, PaperPosition, validate_quote
 from historical_replay import replay_ema_supertrend
 from veteran_strategies import evaluate_veteran_strategies
+from backtesting import backtest_veteran_strategy, compare_veteran_strategies
 from engine_coordinator import coordinate_indices
 from multi_index_intelligence import run_multi_index_analysis
 
@@ -190,7 +191,7 @@ if stream:
 else:
     st.warning("Market feed disconnected. No live signal or paper entry is permitted.")
 
-tabs = st.tabs(["OVERVIEW", "MARKETS", "CHARTS", "PLAYBOOK", "PAPER", "FLOW", "OPTIONS", "SCANNER", "JOURNAL", "GUARDIAN", "VETERAN STRATEGIES"])
+tabs = st.tabs(["OVERVIEW", "MARKETS", "CHARTS", "PLAYBOOK", "PAPER", "FLOW", "OPTIONS", "SCANNER", "JOURNAL", "GUARDIAN", "VETERAN STRATEGIES", "BACKTESTING"] )
 with tabs[0]:
     st.subheader("SESSION READINESS")
     now = datetime.now(IST)
@@ -600,3 +601,89 @@ with tabs[10]:
     st.markdown("**Bearish playbooks:** trend pullback, VWAP rejection, opening-range breakdown, 20-candle range breakdown.")
     st.markdown("Research notes and public sources: [VETERAN_STRATEGY_RESEARCH.md](https://github.com/cyrild27-cmd/nifty-smart-trading-dashboard/blob/next-gen-development/VETERAN_STRATEGY_RESEARCH.md).")
     st.warning("A 4/5 score is only a candidate screen. It is not a tested edge, CE/PE instruction, paper-trade approval, or live-order signal. Option strategy validation, execution costs and walk-forward tests remain outstanding.")
+
+
+with tabs[11]:
+    st.subheader("HISTORICAL BACKTESTING · STRATEGY EVIDENCE")
+    st.caption("Replay the seven bullish/bearish research strategies on historical Upstox index candles. Results are directional index-point proxies, not option or futures returns.")
+    bt_specs = [x for x in list_indexes() if x.code in st.session_state.ng_resolved]
+    if not token or not bt_specs:
+        st.info("Load your protected Upstox token and refresh NSE/BSE instrument masters before backtesting.")
+    else:
+        bt_labels = {x.display_name: x for x in bt_specs}
+        bt_default = next((x.display_name for x in bt_specs if x.code == "NIFTY50"), bt_specs[0].display_name)
+        bt1, bt2, bt3 = st.columns([2, 1, 1])
+        with bt1:
+            bt_name = st.selectbox("Historical instrument", list(bt_labels), index=list(bt_labels).index(bt_default), key="ng_bt_index")
+        with bt2:
+            bt_tf = st.selectbox("Backtest timeframe", ["3", "5", "15", "30", "60"], index=1, key="ng_bt_tf")
+        with bt3:
+            bt_capital = st.number_input("Starting research capital (₹)", min_value=10000, max_value=10000000, value=100000, step=10000, key="ng_bt_capital")
+        bt4, bt5, bt6 = st.columns(3)
+        with bt4:
+            bt_risk = st.number_input("Risk per trade (%)", min_value=0.1, max_value=2.0, value=0.5, step=0.1, key="ng_bt_risk")
+        with bt5:
+            bt_fee = st.number_input("Estimated fee per side (bps)", min_value=0.0, max_value=50.0, value=3.0, step=0.5, key="ng_bt_fee")
+        with bt6:
+            bt_slip = st.number_input("Estimated slippage per side (bps)", min_value=0.0, max_value=100.0, value=5.0, step=1.0, key="ng_bt_slippage")
+        bt_rr = st.select_slider("Reward-to-risk target", options=[1.0, 1.5, 2.0, 2.5, 3.0, 4.0], value=3.0, key="ng_bt_rr")
+        bt_spec = bt_labels[bt_name]
+        bt_key = st.session_state.ng_resolved[bt_spec.code]
+        if st.button("RUN HISTORICAL BACKTESTS", type="primary", key="ng_run_backtests"):
+            try:
+                with st.spinner("Downloading validated historical candles and replaying all seven strategies…"):
+                    bt_frame, bt_source = cached_chart_data(token, bt_key, bt_tf)
+                    bt_results = compare_veteran_strategies(
+                        bt_frame, initial_cash=float(bt_capital), risk_pct=float(bt_risk),
+                        fee_bps=float(bt_fee), slippage_bps=float(bt_slip), risk_reward=float(bt_rr))
+                    bt_ids = [x["strategy_id"] for x in bt_results]
+                    bt_detail = {
+                        strategy_id: backtest_veteran_strategy(
+                            bt_frame, strategy_id, initial_cash=float(bt_capital),
+                            risk_pct=float(bt_risk), fee_bps=float(bt_fee),
+                            slippage_bps=float(bt_slip), risk_reward=float(bt_rr))
+                        for strategy_id in bt_ids
+                    }
+                    st.session_state["ng_bt_summary"] = bt_results
+                    st.session_state["ng_bt_detail"] = bt_detail
+                    st.session_state["ng_bt_source"] = bt_source
+                    st.session_state["ng_bt_label"] = f"{bt_name} · {bt_tf} min"
+            except Exception as bt_error:
+                st.session_state.pop("ng_bt_summary", None)
+                st.session_state.pop("ng_bt_detail", None)
+                st.error(f"Backtest could not complete: {type(bt_error).__name__}: {bt_error}")
+        bt_summary = st.session_state.get("ng_bt_summary")
+        bt_detail = st.session_state.get("ng_bt_detail")
+        if bt_summary and bt_detail:
+            st.caption(f"Dataset: {st.session_state.get('ng_bt_label', '—')} · source: {st.session_state.get('ng_bt_source', '—')}")
+            st.dataframe(pd.DataFrame([{
+                "Strategy": x["strategy_id"], "Status": x["status"],
+                "Trades": x.get("trades", 0), "Win rate %": x.get("win_rate_pct", 0),
+                "Net P&L ₹ (proxy)": x.get("net_pnl", 0),
+                "Profit factor": x.get("profit_factor", "—"),
+                "Max drawdown %": x.get("max_drawdown_pct", 0),
+                "Average trade ₹": x.get("average_trade", 0),
+            } for x in bt_summary]), use_container_width=True, hide_index=True)
+            bt_options = {x["strategy_id"]: x["strategy_id"] for x in bt_summary}
+            bt_pick = st.selectbox("Inspect strategy equity and trades", list(bt_options), key="ng_bt_detail_pick")
+            detail = bt_detail[bt_pick]
+            metrics = detail.get("metrics", {})
+            q1, q2, q3, q4 = st.columns(4)
+            q1.metric("Net P&L (proxy)", f"₹{metrics.get('net_pnl', 0):,.2f}")
+            q2.metric("Win rate", f"{metrics.get('win_rate_pct', 0):.1f}%")
+            q3.metric("Profit factor", str(metrics.get("profit_factor", "—")))
+            q4.metric("Maximum drawdown", f"{metrics.get('max_drawdown_pct', 0):.2f}%")
+            curve = pd.DataFrame(detail.get("equity_curve", []))
+            if not curve.empty:
+                curve = curve.set_index("time")
+                st.line_chart(curve[["equity"]], height=230)
+            trades = pd.DataFrame(detail.get("trades", []))
+            if not trades.empty:
+                st.dataframe(trades, use_container_width=True, hide_index=True)
+            else:
+                st.info("No qualifying closed trades were produced by this strategy on the selected data.")
+            st.warning(detail.get("message", "Research-only results."))
+        else:
+            st.info("Select instrument, timeframe and cost assumptions, then run all seven strategy replays.")
+    st.warning("Backtests are historical directional index proxies. They do not model actual options/futures contracts, lot sizes, margin, option premium, IV/Greeks, expiry decay, taxes or broker-specific charges. Do not use these results as paper-trade approval.")
+    st.markdown("Methodology and limitations: [BACKTESTING_GUIDE.md](https://github.com/cyrild27-cmd/nifty-smart-trading-dashboard/blob/next-gen-development/BACKTESTING_GUIDE.md).")
