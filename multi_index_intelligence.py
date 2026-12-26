@@ -19,6 +19,7 @@ from combined_intelligence_engine import build_combined_intelligence
 from market_news import fetch_market_news
 from upstox_options import fetch_option_contracts, fetch_option_chain
 from options_engine import analyse_option_chain, calculate_option_intelligence
+from strategy_validation import validate_index_strategy_out_of_sample
 
 
 DERIVATIVE_INDEX_NAMES = {"NIFTY 50", "BANK NIFTY", "SENSEX", "NIFTY FINANCIAL SERVICES", "NIFTY MIDCAP SELECT"}
@@ -99,7 +100,12 @@ def run_multi_index_analysis(token: str, resolved: dict[str, str],
         # explicit false gate remains until a fresh subscribed option depth
         # quote is independently checked by the paper execution layer.
         risk = {"risk_ok": False, "message": "Awaiting independent live option quote, capital and aggregate-risk approval."}
-        strategy = {"status": "NOT RUN", "message": "Out-of-sample strategy validation is not yet approved."}
+        try:
+            strategy = validate_index_strategy_out_of_sample(candles)
+        except Exception as exc:
+            strategy = {"status": "NOT RUN", "approved": False,
+                        "message": f"Out-of-sample validation failed safely: {type(exc).__name__}: {exc}"}
+            errors["strategy_validation"] = strategy["message"]
         try:
             report = build_combined_intelligence(
                 market_index=spec.code, technical_df=candles,
