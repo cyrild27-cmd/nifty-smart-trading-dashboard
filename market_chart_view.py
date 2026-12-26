@@ -87,7 +87,7 @@ def build_market_chart(frame: pd.DataFrame, title: str, *,
                                  line={"color":"#FF9800","width":1.2}),row=macd_row,col=1)
     fig.update_layout(
         title={"text":title,"x":0.01,"xanchor":"left"},
-        template="plotly_dark", height=850, autosize=True,
+        template="plotly_dark", height=680, autosize=True,
         margin={"l":12,"r":12,"t":60,"b":12},
         hovermode="x unified", dragmode="pan",
         xaxis_rangeslider_visible=False,
