@@ -9,8 +9,17 @@ from streamlit_autorefresh import st_autorefresh
 from market_universe import list_indexes
 from instrument_master import load_instrument_master, resolve_index
 from market_stream import UpstoxV3Stream
+from upstox_options import fetch_option_contracts, fetch_option_chain, option_chain_frame
 
 IST = ZoneInfo("Asia/Kolkata")
+
+@st.cache_data(ttl=60, show_spinner=False)
+def cached_option_contracts(token: str, underlying_key: str):
+    return fetch_option_contracts(token, underlying_key)
+
+@st.cache_data(ttl=30, show_spinner=False)
+def cached_option_chain(token: str, underlying_key: str, expiry: str):
+    return option_chain_frame(fetch_option_chain(token, underlying_key, expiry))
 st.set_page_config(page_title="Next Generation Indian Market Intelligence", page_icon="📊", layout="wide")
 st.title("NEXT GENERATION INDIAN MARKET INTELLIGENCE")
 st.caption("NSE + BSE | Multi-index monitoring | Seven-engine integration workspace | Paper trading only")
@@ -143,8 +152,45 @@ with tabs[4]:
     st.subheader("Institutional flow")
     st.info("Futures OI, volume and market breadth require instrument-specific validated data. Missing fields remain unavailable, never zero.")
 with tabs[5]:
-    st.subheader("Options and Greeks")
-    st.info("Option contracts must be resolved from the current instrument master, expiry and lot-size metadata. No strikes or lot sizes are inferred.")
+    st.subheader("Options chain and Greeks — broker sourced")
+    st.caption("Read-only Upstox option contracts and option-chain snapshot. Expiry, strike, instrument key and lot size come from the broker response.")
+    derivative_specs = [x for x in list_indexes()
+                        if x.derivatives_expected and x.code in st.session_state.ng_resolved]
+    if not token:
+        st.warning("Add the Upstox token through Streamlit Secrets to load option contracts.")
+    elif not derivative_specs:
+        st.warning("Refresh NSE + BSE instrument masters first. No verified derivatives underlying is available.")
+    else:
+        if st.session_state.ng_stream is None:
+            st_autorefresh(interval=30000, key="ng_option_chain_refresh")
+        spec_by_label = {x.display_name: x for x in derivative_specs}
+        selected_label = st.selectbox("Underlying index", list(spec_by_label))
+        option_spec = spec_by_label[selected_label]
+        underlying_key = st.session_state.ng_resolved[option_spec.code]
+        try:
+            with st.spinner("Loading current option contracts and expiry metadata…"):
+                contracts = cached_option_contracts(token, underlying_key)
+            expiry_values = sorted({str(c["_expiry_date"]) for c in contracts})
+            if not expiry_values:
+                st.warning("Upstox returned no valid future expiries for this index.")
+            else:
+                selected_expiry = st.selectbox("Verified expiry", expiry_values)
+                expiry_contracts = [c for c in contracts if str(c["_expiry_date"]) == selected_expiry]
+                verified_lots = sorted({int(c["lot_size"]) for c in expiry_contracts if c.get("lot_size")})
+                col1, col2, col3 = st.columns(3)
+                col1.metric("Contracts returned", len(expiry_contracts))
+                col2.metric("Verified lot size(s)", ", ".join(map(str, verified_lots)) if verified_lots else "Unavailable")
+                col3.metric("Expiry", selected_expiry)
+                if len(verified_lots) != 1:
+                    st.warning("Lot-size metadata is missing or inconsistent. Paper execution remains blocked.")
+                with st.spinner("Refreshing option-chain snapshot…"):
+                    chain_df = cached_option_chain(token, underlying_key, selected_expiry)
+                st.caption("Snapshot fields are broker supplied. They are not automatically a fresh executable quote; no simulated fill is enabled from this table.")
+                st.dataframe(chain_df, use_container_width=True, hide_index=True)
+                st.caption("Displayed bid/ask, OI, volume and Greeks are informational until a separate quote-freshness check confirms an executable two-sided market.")
+        except Exception as exc:
+            st.error(f"Option-chain retrieval failed: {type(exc).__name__}: {exc}")
+            st.info("Check token permissions, underlying support and Upstox API response. Missing data is not replaced with estimates.")
 with tabs[6]:
     st.subheader("Opportunity scanner")
     st.info("Observation mode remains active until cross-index engine validation is complete.")
