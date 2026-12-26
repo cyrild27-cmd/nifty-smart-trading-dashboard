@@ -187,7 +187,7 @@ with tabs[2]:
         chart_key = st.session_state.ng_resolved[selected_chart_spec.code]
         chart_overlays = st.multiselect(
             "Price overlays",
-            ["EMA 9", "EMA 20", "EMA 50", "EMA 200", "VWAP", "SuperTrend"],
+            ["EMA 9", "EMA 20", "EMA 50", "EMA 200", "VWAP", "SuperTrend", "Bollinger Bands"],
             default=["EMA 9", "EMA 20", "EMA 50", "VWAP", "SuperTrend"],
             key="ng_chart_overlays",
         )
@@ -209,6 +209,7 @@ with tabs[2]:
             st.plotly_chart(chart_fig, use_container_width=True, config={
                 "displayModeBar": True, "displaylogo": False, "scrollZoom": True,
                 "responsive": True, "modeBarButtonsToRemove": ["lasso2d", "select2d"],
+                "modeBarButtonsToAdd": ["drawline", "drawopenpath", "drawrect", "drawcircle", "eraseshape"],
             })
             st.caption(f"Data source: {chart_source}. Latest candle: {latest['time']}. Cache refresh interval: 60 seconds.")
             st.info("This chart uses broker OHLC candle snapshots, not a TradingView-grade tick-by-tick chart engine. The WebSocket feed is separately monitored; the forming candle is not updated from ticks in this release. The last candle is excluded from signal markers because it may still be forming.")
