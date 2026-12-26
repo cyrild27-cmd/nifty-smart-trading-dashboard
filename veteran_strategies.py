@@ -33,7 +33,7 @@ def evaluate_veteran_strategies(frame: pd.DataFrame) -> dict:
                 "message": "At least 55 candles are required; the forming candle is excluded."}
     df = df.iloc[:-1].copy()
     row, prev = df.iloc[-1], df.iloc[-2]
-    if row[list(REQUIRED - {"time"})].isna().any():
+    if row[list(REQUIRED - {"time", "volume"})].isna().any():
         return {"status": "INDICATORS WARMING", "strategies": [],
                 "message": "Latest closed candle has missing indicator values."}
 
