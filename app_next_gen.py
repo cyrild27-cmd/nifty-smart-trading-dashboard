@@ -8,12 +8,13 @@ from streamlit_autorefresh import st_autorefresh
 
 from market_universe import list_indexes
 from instrument_master import load_instrument_master, resolve_index
-from market_stream import UpstoxV3Stream, extract_ltpc
+from market_stream import UpstoxV3Stream, extract_ltpc, extract_best_quote
 from upstox_options import fetch_option_contracts, fetch_option_chain, option_chain_frame
 from market_chart import fetch_upstox_candles, add_technical_indicators
 from market_chart_view import build_market_chart
 from live_market_state import apply_ltp_tick
 from paper_ledger import PaperLedger
+from paper_execution import open_long_option, mark_position, PaperPosition, validate_quote
 from historical_replay import replay_ema_supertrend
 from engine_coordinator import coordinate_indices
 
@@ -295,8 +296,94 @@ with tabs[2]:
 
 with tabs[4]:
     st.subheader("PAPER TRADING")
-    st.write("Simulation only — this terminal does not send broker orders.")
-    st.warning("Paper entry remains disabled until exact option contract resolution, fresh two-sided quote validation, risk checks and a persistent execution ledger are integrated.")
+    st.write("Simulation only — no broker order endpoints are called.")
+    st.warning("New entries require a live WebSocket option quote with positive two-sided depth, a fresh receive timestamp, verified contract lot size, sufficient virtual cash and risk approval.")
+    try:
+        ledger = PaperLedger(st.session_state.get("ng_ledger_path", "data/paper_ledger.sqlite3"))
+        initial_cash = st.number_input("Virtual starting capital (₹)", min_value=10000.0, value=100000.0, step=5000.0, key="ng_virtual_cash")
+        max_risk = st.number_input("Maximum risk per trade (₹)", min_value=100.0, value=7500.0, step=250.0, key="ng_max_risk")
+        closed = [x for x in ledger.trades() if x.get("status") == "CLOSED"]
+        opened = [x for x in ledger.trades("OPEN")]
+        realised = sum(float(x.get("net_pnl", 0) or 0) for x in closed)
+        deployed = sum(float(x.get("entry_price", 0))*int(x.get("quantity", 0)) for x in opened)
+        available_cash = initial_cash + realised - deployed
+        p1,p2,p3 = st.columns(3)
+        p1.metric("Available virtual cash", f"₹{available_cash:,.2f}")
+        p2.metric("Realised net P&L", f"₹{realised:,.2f}")
+        p3.metric("Open positions", len(opened))
+
+        paper_specs = [x for x in list_indexes() if x.derivatives_expected and x.code in st.session_state.ng_resolved]
+        if not token or not paper_specs:
+            st.info("Resolve an index with verified listed derivatives and load the protected Upstox token first.")
+        else:
+            paper_labels = {x.display_name:x for x in paper_specs}
+            paper_name = st.selectbox("Underlying", list(paper_labels), key="ng_paper_underlying")
+            paper_spec = paper_labels[paper_name]
+            paper_underlying = st.session_state.ng_resolved[paper_spec.code]
+            paper_contracts = cached_option_contracts(token, paper_underlying)
+            paper_expiries = sorted({str(x["_expiry_date"]) for x in paper_contracts})
+            if paper_expiries:
+                paper_expiry = st.selectbox("Contract expiry", paper_expiries, key="ng_paper_expiry")
+                exp_contracts = [x for x in paper_contracts if str(x["_expiry_date"]) == paper_expiry]
+                contract_labels = {f"{x.get('strike_price')} {x.get('instrument_type')}":x for x in exp_contracts}
+                contract_label = st.selectbox("Verified option contract", list(contract_labels), key="ng_paper_contract")
+                contract = contract_labels[contract_label]
+                option_key = contract["instrument_key"]
+                stream_now = st.session_state.get("ng_stream")
+                if st.button("Subscribe to this option's live quote", key="ng_subscribe_option",
+                             disabled=stream_now is None or getattr(stream_now,"status","") != "CONNECTED"):
+                    try:
+                        stream_now.subscribe([option_key], "full")
+                        st.success("Option subscription requested. Wait for a fresh two-sided quote.")
+                    except Exception as subscribe_error:
+                        st.error(f"Option subscription failed: {subscribe_error}")
+                option_feed = st.session_state.ng_last_ticks.get(option_key, {})
+                received = st.session_state.ng_tick_received_at.get(option_key)
+                executable = extract_best_quote(option_feed, received.isoformat() if received else None)
+                valid, quote_reason = validate_quote(executable, 5.0) if executable else (False, "No executable bid/ask received from the option WebSocket.")
+                if valid:
+                    st.success(f"Fresh option quote · Bid ₹{float(executable['bid']):.2f} · Ask ₹{float(executable['ask']):.2f}")
+                else:
+                    st.warning(f"Paper entry blocked: {quote_reason}")
+                if contract.get("lot_size"):
+                    lot_size = int(contract["lot_size"])
+                    lots = st.number_input("Lots", min_value=1, value=1, step=1, key="ng_paper_lots")
+                    quantity = int(lots)*lot_size
+                    entry_ask = float(executable["ask"]) if valid else 0.0
+                    stop_default = max(0.05, entry_ask*0.90) if entry_ask else 1.0
+                    stop_price = st.number_input("Stop-loss premium", min_value=0.05, value=float(stop_default), step=0.05, key="ng_paper_sl")
+                    target_default = entry_ask + (entry_ask-stop_price)*3 if entry_ask and stop_price < entry_ask else 1.5
+                    target_price = st.number_input("Target premium (1:3 template)", min_value=0.10, value=float(max(target_default,0.10)), step=0.05, key="ng_paper_target")
+                    if st.button("OPEN PAPER BUY", type="primary", key="ng_open_paper",
+                                 disabled=not valid or not executable or available_cash <= 0):
+                        position, message = open_long_option(
+                            instrument_key=option_key, quote=executable, quantity=quantity, lot_size=lot_size,
+                            stop_loss=stop_price, target=target_price, virtual_cash=available_cash,
+                            max_risk=max_risk, slippage_per_unit=0.05, entry_charge_rate=0.0005)
+                        if position:
+                            ledger.record_open(position)
+                            st.success(message)
+                            st.rerun()
+                        else:
+                            st.error(message)
+            else:
+                st.warning("No verified future option expiry returned by Upstox.")
+        # Automatic exits are checked on every two-second feed refresh; stale quotes never trigger fills.
+        for record in ledger.trades("OPEN"):
+            position = PaperPosition(**record)
+            feed = st.session_state.ng_last_ticks.get(position.instrument_key, {})
+            received = st.session_state.ng_tick_received_at.get(position.instrument_key)
+            q = extract_best_quote(feed, received.isoformat() if received else None)
+            if q:
+                updated, exit_message = mark_position(position, q, exit_slippage_per_unit=0.05, exit_charge_rate=0.0005)
+                if updated.status == "CLOSED":
+                    ledger.record_update(updated)
+                    st.success(f"{updated.exit_reason} executed in simulation · Net P&L ₹{updated.net_pnl:,.2f}")
+        if opened:
+            st.subheader("Open positions")
+            st.dataframe(pd.DataFrame(ledger.trades("OPEN")), use_container_width=True, hide_index=True)
+    except Exception as paper_error:
+        st.error(f"Paper trading is blocked safely: {type(paper_error).__name__}: {paper_error}")
 with tabs[5]:
     st.subheader("INSTITUTIONAL FLOW")
     st.info("Futures OI, volume and market breadth require instrument-specific validated data. Missing fields remain unavailable, never zero.")
