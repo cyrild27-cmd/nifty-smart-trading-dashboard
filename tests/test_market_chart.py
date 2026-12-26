@@ -52,6 +52,8 @@ def test_indicator_columns_are_calculated():
                    "macd_signal","macd_hist","atr14","vwap","supertrend"):
         assert column in frame
     assert pd.notna(frame.iloc[-1]["ema200"])
+    assert pd.notna(frame.iloc[-1]["supertrend"])
+    assert frame.iloc[-1]["supertrend_direction"] in (-1, 1)
     assert 0 <= frame.iloc[-1]["rsi14"] <= 100
 
 
