@@ -4,3 +4,4 @@ numpy>=1.26
 requests>=2.31
 streamlit-autorefresh>=1.0.1
 plotly>=5.18
+upstox-python-sdk>=2.23.0

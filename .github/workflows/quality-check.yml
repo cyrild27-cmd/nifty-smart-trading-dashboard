@@ -2,9 +2,9 @@ name: Dashboard Quality Checks
 
 on:
   push:
-    branches: [repair-review]
+    branches: [repair-review, next-gen-development]
   pull_request:
-    branches: [repair-review]
+    branches: [repair-review, next-gen-development]
 
 jobs:
   quality:
