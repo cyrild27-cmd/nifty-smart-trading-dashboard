@@ -17,6 +17,7 @@ from paper_ledger import PaperLedger
 from paper_execution import open_long_option, mark_position, PaperPosition, validate_quote
 from historical_replay import replay_ema_supertrend
 from engine_coordinator import coordinate_indices
+from multi_index_intelligence import run_multi_index_analysis
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -75,6 +76,7 @@ for key, default in {
     "ng_stream": None, "ng_last_ticks": {}, "ng_master_rows": {},
     "ng_master_loaded_at": {}, "ng_resolved": {}, "ng_selected": [],
     "ng_tick_received_at": {},
+    "ng_engine_results": {},
 }.items():
     if key not in st.session_state:
         st.session_state[key] = default
@@ -221,16 +223,33 @@ with tabs[1]:
 
 with tabs[3]:
     st.subheader("SEVEN-ENGINE PLAYBOOK")
-    st.caption("Each index is evaluated independently. Missing specialist inputs produce WAIT; no cross-index data is mixed.")
-    engine_contexts = {spec.code: {} for spec in list_indexes() if spec.code in st.session_state.ng_resolved}
-    engine_results = coordinate_indices(engine_contexts, lambda **kwargs: {})
-    engine_rows = [{"Index": next(x.display_name for x in list_indexes() if x.code == code),
-                    "Decision": result["decision"], "Missing specialist inputs": ", ".join(result["missing_inputs"]),
-                    "Paper eligible": result["paper_trade_eligible"]}
-                   for code, result in engine_results.items()]
-    if engine_rows:
+    st.caption("Runs the existing market-regime, technical, futures, options, news, risk, validation and combined-intelligence engines independently for each resolved index.")
+    if not token or not st.session_state.ng_resolved:
+        st.info("Load your protected Upstox token and resolve the current instrument masters to run the engines.")
+    elif st.button("RUN SEVEN ENGINES ACROSS RESOLVED INDICES", type="primary", key="ng_run_engines"):
+        with st.spinner("Fetching validated index, futures, options and news context…"):
+            try:
+                st.session_state.ng_engine_results = run_multi_index_analysis(token, st.session_state.ng_resolved)
+            except Exception as engine_error:
+                st.error(f"Engine run failed safely: {type(engine_error).__name__}: {engine_error}")
+    engine_results = st.session_state.get("ng_engine_results", {})
+    if engine_results:
+        engine_rows = []
+        for code, result in engine_results.items():
+            report = result.get("decision_report", {})
+            engine_rows.append({"Index": result.get("index", code),
+                "Decision": result.get("decision", "WAIT"),
+                "Direction": result.get("direction", "NEUTRAL"),
+                "Candles": result.get("candles", 0),
+                "Paper eligible": bool(result.get("paper_trade_eligible", False)),
+                "Data / engine issues": "; ".join(result.get("engine_errors", {}).values()) or "—"})
         st.dataframe(pd.DataFrame(engine_rows), use_container_width=True, hide_index=True)
-    st.warning("The seven specialist engines are not yet receiving a complete common live context (validated futures, option quotes, regime, risk and strategy validation). The coordinator therefore correctly abstains. No BUY/SELL conviction is fabricated.")
+        for code, result in engine_results.items():
+            with st.expander(f"{result.get('index', code)} · {result.get('decision', 'WAIT')}"):
+                st.write(result.get("decision_report", {}).get("explanation", result.get("reason", "")))
+                st.json(result.get("decision_report", {}).get("engines", {}))
+                st.write("Warnings:", result.get("decision_report", {}).get("warnings", []))
+    st.warning("Paper eligibility remains blocked until independent executable option quotes, portfolio risk approval and out-of-sample strategy validation pass. A market-analysis result is not a trade approval.")
 with tabs[2]:
     st.subheader("CHART WORKSPACE")
     st.caption("Candles · Volume · EMA · VWAP · SuperTrend · Bollinger Bands · RSI · MACD")
