@@ -21,6 +21,13 @@ from multi_index_intelligence import run_multi_index_analysis
 
 IST = ZoneInfo("Asia/Kolkata")
 
+
+def configured_paper_database_url():
+    try:
+        return str(st.secrets.get("PAPER_DATABASE_URL", "") or os.getenv("PAPER_DATABASE_URL", ""))
+    except Exception:
+        return str(os.getenv("PAPER_DATABASE_URL", ""))
+
 @st.cache_data(ttl=60, show_spinner=False)
 def cached_option_contracts(token: str, underlying_key: str):
     return fetch_option_contracts(token, underlying_key)
@@ -319,7 +326,7 @@ with tabs[4]:
     st.write("Simulation only — no broker order endpoints are called.")
     st.warning("New entries require a live WebSocket option quote with positive two-sided depth, a fresh receive timestamp, verified contract lot size, sufficient virtual cash and risk approval.")
     try:
-        ledger_url = st.secrets.get("PAPER_DATABASE_URL", os.getenv("PAPER_DATABASE_URL", ""))
+        ledger_url = configured_paper_database_url()
         ledger = PaperLedger(ledger_url or st.session_state.get("ng_ledger_path", "data/paper_ledger.sqlite3"))
         initial_cash = st.number_input("Virtual starting capital (₹)", min_value=10000.0, value=100000.0, step=5000.0, key="ng_virtual_cash")
         max_risk = st.number_input("Maximum risk per trade (₹)", min_value=100.0, value=7500.0, step=250.0, key="ng_max_risk")
