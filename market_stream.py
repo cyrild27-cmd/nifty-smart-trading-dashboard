@@ -31,6 +31,31 @@ def extract_ltpc(payload: Any) -> dict[str, Any]:
     return {}
 
 
+def extract_best_quote(payload: Any, received_at: str | None = None) -> dict[str, Any]:
+    """Extract Upstox full-feed best bid/ask only when both sides are present."""
+    if isinstance(payload, dict):
+        levels = payload.get("bidAskQuote")
+        if isinstance(levels, list) and levels:
+            level = levels[0]
+            if isinstance(level, dict):
+                bid, ask = level.get("bidP"), level.get("askP")
+                if bid is not None and ask is not None:
+                    return {"bid": bid, "ask": ask, "bid_qty": level.get("bidQ"),
+                            "ask_qty": level.get("askQ"), "timestamp": received_at}
+        for value in payload.values():
+            found = extract_best_quote(value, received_at)
+            if found:
+                return found
+    elif isinstance(payload, (list, tuple)):
+        for value in payload:
+            found = extract_best_quote(value, received_at)
+            if found:
+                return found
+    return {}
+
+
+
+
 class UpstoxV3Stream:
     def __init__(self, access_token: str, instrument_keys: Iterable[str], mode: str = "full"):
         token = str(access_token or "").strip()
@@ -101,6 +126,18 @@ class UpstoxV3Stream:
             self._emit("error", f"{type(exc).__name__}: {exc}")
         finally:
             self._emit("stopped")
+
+    def subscribe(self, instrument_keys: Iterable[str], mode: str | None = None) -> None:
+        keys = list(dict.fromkeys(str(k).strip() for k in instrument_keys if str(k).strip()))
+        if not keys:
+            raise ValueError("At least one resolved instrument key is required.")
+        if not self._streamer or self.status != "CONNECTED":
+            raise RuntimeError("WebSocket must be connected before subscribing to option contracts.")
+        selected_mode = mode or self._mode
+        if selected_mode not in {"ltpc", "full", "option_greeks", "full_d30"}:
+            raise ValueError("Unsupported Upstox V3 feed mode.")
+        self._streamer.subscribe(keys, selected_mode)
+        self._keys = list(dict.fromkeys(self._keys + keys))
 
     def drain(self, limit: int = 500) -> list[StreamEvent]:
         items = []
