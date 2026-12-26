@@ -61,7 +61,7 @@ def test_chart_renderer_returns_interactive_plotly_figure():
     frame = add_technical_indicators(candles())
     fig = build_market_chart(frame, "NIFTY 50 · 5m")
     assert len(fig.data) >= 6
-    assert fig.layout.height == 720
+    assert fig.layout.height == 680
 
 
 def test_fetch_uses_upstox_intraday_and_historical_v3():
