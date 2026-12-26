@@ -111,3 +111,27 @@ def mark_position(position: PaperPosition, quote: dict, *, exit_slippage_per_uni
 
 def position_to_dict(position: PaperPosition) -> dict:
     return asdict(position)
+
+
+def close_position(position: PaperPosition, quote: dict, *,
+                   exit_slippage_per_unit: float = 0.0,
+                   exit_charge_rate: float = 0.0,
+                   max_quote_age_seconds: float = 5.0) -> tuple[PaperPosition, str]:
+    """Manually sell/close an open long option at the executable bid."""
+    if position.status != "OPEN":
+        return position, "Position is already closed."
+    ok, reason = validate_quote(quote, max_quote_age_seconds)
+    if not ok:
+        return position, "SELL NOT EXECUTED: " + reason
+    bid = float(quote["bid"])
+    exit_price = max(0.0, bid - max(0.0, float(exit_slippage_per_unit)))
+    gross = (exit_price - position.entry_price) * position.quantity
+    exit_charges = exit_price * position.quantity * max(0.0, float(exit_charge_rate))
+    position.exit_price = exit_price
+    position.exit_time = datetime.now(timezone.utc).isoformat()
+    position.gross_pnl = gross
+    position.charges += exit_charges
+    position.net_pnl = gross - position.charges
+    position.status = "CLOSED"
+    position.exit_reason = "MANUAL_SELL"
+    return position, "Paper position sold at simulated bid; no broker order was sent."
