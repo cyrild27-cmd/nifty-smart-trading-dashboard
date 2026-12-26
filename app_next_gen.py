@@ -341,8 +341,31 @@ with tabs[6]:
             st.error(f"Option-chain retrieval failed: {type(exc).__name__}: {exc}")
             st.info("Check token permissions, underlying support and Upstox API response. Missing data is not replaced with estimates.")
 with tabs[7]:
-    st.subheader("OPPORTUNITY SCANNER")
-    st.info("Observation mode remains active until cross-index engine validation is complete.")
+    st.subheader("HISTORICAL REPLAY")
+    st.caption("Research-only replay on historical index candles. This is not an options strategy backtest and excludes spread, charges, slippage and expiry effects.")
+    replay_specs = [x for x in list_indexes() if x.code in st.session_state.ng_resolved]
+    if token and replay_specs:
+        replay_labels = {x.display_name:x for x in replay_specs}
+        replay_name = st.selectbox("Replay instrument", list(replay_labels), key="ng_replay_index")
+        replay_tf = st.selectbox("Replay timeframe", ["1","3","5","15","30","60"], index=2, key="ng_replay_tf")
+        replay_cash = st.number_input("Starting virtual cash (₹)", min_value=1000.0, value=100000.0, step=5000.0)
+        replay_qty = st.number_input("Replay units", min_value=1, value=1, step=1)
+        if st.button("Run historical replay", key="ng_run_replay"):
+            try:
+                spec = replay_labels[replay_name]
+                raw, _ = fetch_upstox_candles(token, st.session_state.ng_resolved[spec.code], replay_tf)
+                prepared = add_technical_indicators(raw)
+                result = replay_ema_supertrend(prepared, replay_cash, int(replay_qty), 3.0)
+                x1,x2,x3=st.columns(3)
+                x1.metric("Replay net P&L", f"₹{result['net_pnl']:,.2f}")
+                x2.metric("Ending cash", f"₹{result['ending_cash']:,.2f}")
+                x3.metric("Closed trades", len(result["trades"]))
+                st.dataframe(pd.DataFrame(result["trades"]), use_container_width=True, hide_index=True)
+                st.warning(result["warning"])
+            except Exception as replay_error:
+                st.error(f"Replay failed closed: {type(replay_error).__name__}: {replay_error}")
+    else:
+        st.info("Resolve the current instrument master and load your protected Upstox token to run historical replay.")
 with tabs[8]:
     st.subheader("PERSISTENT PAPER JOURNAL")
     try:
