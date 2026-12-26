@@ -20,11 +20,14 @@ def test_runs_index_context_independently_and_keeps_risk_blocked():
          patch.object(pipeline,"check_data_quality",return_value={"status":"GOOD"}), \
          patch.object(pipeline,"validate_candles",return_value={"status":"GREEN"}), \
          patch.object(pipeline,"fetch_futures_analysis",return_value={"analysis":{}}), \
-         patch.object(pipeline,"fetch_option_expiries",return_value=[]), \
+         patch.object(pipeline,"fetch_option_contracts",return_value=[{"_expiry_date":"2026-12-31"}]), \
+         patch.object(pipeline,"fetch_option_chain",return_value=[{"strike_price":100,"call_options":{},"put_options":{}}]), \
+         patch.object(pipeline,"analyse_option_chain",return_value=pd.DataFrame({"strike":[100]})), \
+         patch.object(pipeline,"calculate_option_intelligence",return_value={"aggregate_pcr":None}), \
          patch.object(pipeline,"build_combined_intelligence",return_value=report) as combine:
-        results=pipeline.run_multi_index_analysis("token",{"NIFTY50":"NSE_INDEX|Nifty 50","SENSEX":"BSE_INDEX|SENSEX"})
-    assert set(results)=={"NIFTY50","SENSEX"}
-    assert combine.call_count==2
+        results=pipeline.run_multi_index_analysis("token",{"NIFTY50":"NSE_INDEX|Nifty 50","SENSEX":"BSE_INDEX|SENSEX","FINNIFTY":"NSE_INDEX|Nifty Fin Service","MIDCPNIFTY":"NSE_INDEX|Nifty Midcap Select"})
+    assert set(results)=={"NIFTY50","SENSEX","FINNIFTY","MIDCPNIFTY"}
+    assert combine.call_count==4
     assert all(x["paper_trade_eligible"] is False for x in results.values())
     assert all(x["decision"]=="WAIT" for x in results.values())
 
