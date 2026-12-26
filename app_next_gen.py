@@ -69,6 +69,7 @@ st.caption("NSE + BSE  ·  Multi-index terminal  ·  Paper trading only")
 for key, default in {
     "ng_stream": None, "ng_last_ticks": {}, "ng_master_rows": {},
     "ng_master_loaded_at": {}, "ng_resolved": {}, "ng_selected": [],
+    "ng_tick_received_at": {},
 }.items():
     if key not in st.session_state:
         st.session_state[key] = default
@@ -159,7 +160,9 @@ if stream:
         if event.kind == "message" and isinstance(event.payload, dict):
             feeds = event.payload.get("feeds", {})
             if isinstance(feeds, dict):
-                st.session_state.ng_last_ticks.update(feeds)
+                for instrument_key, feed_payload in feeds.items():
+                    st.session_state.ng_last_ticks[instrument_key] = feed_payload
+                    st.session_state.ng_tick_received_at[instrument_key] = datetime.now(IST)
     stream_status = getattr(stream, "status", "UNKNOWN")
     last_message_at = getattr(stream, "last_message_at", None)
     last_error = getattr(stream, "last_error", None)
@@ -184,18 +187,49 @@ with tabs[0]:
 with tabs[1]:
     st.subheader("MARKET WATCH")
     tick_cache = st.session_state.ng_last_ticks
+    def find_ltpc(node):
+        """Read LTPC from flat and nested Upstox V3 feed payloads."""
+        if isinstance(node, dict):
+            candidate = node.get("ltpc")
+            if isinstance(candidate, dict) and candidate.get("ltp") is not None:
+                return candidate
+            for value in node.values():
+                found = find_ltpc(value)
+                if found:
+                    return found
+        elif isinstance(node, list):
+            for value in node:
+                found = find_ltpc(value)
+                if found:
+                    return found
+        return {}
+
     rows = []
+    now_ist = datetime.now(IST)
     for spec in list_indexes():
         key = st.session_state.ng_resolved.get(spec.code)
         feed = tick_cache.get(key, {}) if key else {}
-        ltpc = feed.get("ltpc", {}) if isinstance(feed, dict) else {}
+        ltpc = find_ltpc(feed)
+        received_at = st.session_state.ng_tick_received_at.get(key) if key else None
+        age_seconds = (now_ist - received_at).total_seconds() if received_at else None
+        if not key:
+            status = "Unresolved — refresh master"
+        elif not ltpc:
+            status = "Resolved · awaiting first tick"
+        elif age_seconds is not None and age_seconds > 15:
+            status = f"Stale tick · {int(age_seconds)}s"
+        else:
+            status = "LIVE · tick received"
         rows.append({
             "Index": spec.display_name, "Exchange": spec.exchange,
-            "Instrument key": key or "Unresolved — refresh master",
-            "LTP": ltpc.get("ltp"), "Last trade timestamp": ltpc.get("ltt"),
-            "Status": "Tick received" if ltpc else ("Resolved; awaiting tick" if key else "Unresolved")
+            "Instrument key": key or "Not resolved",
+            "LTP": ltpc.get("ltp"), "Last trade time": ltpc.get("ltt"),
+            "Tick received (IST)": received_at.strftime("%H:%M:%S") if received_at else "—",
+            "Feed status": status
         })
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.caption("Resolved means the instrument key is mapped. LIVE requires an actual WebSocket tick; stale or missing ticks are never treated as live.")
+
 with tabs[3]:
     st.subheader("SEVEN-ENGINE PLAYBOOK")
     st.write("The existing specialist engines and combined coordinator remain the analytical source of truth.")
@@ -247,7 +281,8 @@ with tabs[2]:
                 "modeBarButtonsToAdd": ["drawline", "drawopenpath", "drawrect", "drawcircle", "eraseshape"],
             })
             st.caption(f"Data source: {chart_source}. Latest candle: {latest['time']}. Cache refresh interval: 60 seconds.")
-            st.caption("Upstox OHLC snapshot · 60-second chart cache · Last candle excluded from confirmed markers. WebSocket tick-to-candle integration is still pending.")
+            st.caption("EMA, VWAP, SuperTrend and Bollinger overlays are plotted over the candles. RSI and MACD remain in lower panels because they use different scales. Confirmed BUY/SELL labels use closed candles only; the forming candle is excluded.")
+            st.caption("Upstox OHLC snapshot · 60-second cache. WebSocket tick-to-candle integration is still pending, so this is not yet a tick-by-tick live chart.")
         except Exception as exc:
             st.error(f"Chart data unavailable: {type(exc).__name__}: {exc}")
             st.info("Verify the token, instrument resolution and Upstox candle API access. No synthetic candles are generated.")
