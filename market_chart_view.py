@@ -1,0 +1,98 @@
+"""Multi-panel Plotly chart workspace for verified Upstox candles."""
+from __future__ import annotations
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+
+def build_market_chart(frame: pd.DataFrame, title: str, *,
+                       overlays=("EMA 9", "EMA 20", "EMA 50", "VWAP", "SuperTrend"),
+                       show_signals=True):
+    if frame is None or frame.empty:
+        raise ValueError("No candle data to chart.")
+    df = frame.copy().sort_values("time").reset_index(drop=True)
+    has_volume = "volume" in df and pd.to_numeric(df["volume"], errors="coerce").fillna(0).sum() > 0
+    rows = 4 if has_volume else 3
+    heights = [0.58, 0.14, 0.14, 0.14] if has_volume else [0.64, 0.18, 0.18]
+    specs = [[{"secondary_y": False}]] + [[{"secondary_y": False}]] * (rows - 1)
+    names = ["Price", "Volume", "RSI", "MACD"] if has_volume else ["Price", "RSI", "MACD"]
+    fig = make_subplots(rows=rows, cols=1, shared_xaxes=True, vertical_spacing=0.025,
+                        row_heights=heights, subplot_titles=names)
+    x = df["time"]
+    fig.add_trace(go.Candlestick(
+        x=x, open=df["open"], high=df["high"], low=df["low"], close=df["close"],
+        name="OHLC", increasing_line_color="#089981", decreasing_line_color="#F23645",
+        increasing_fillcolor="#089981", decreasing_fillcolor="#F23645",
+        customdata=np.column_stack([df.get("volume", pd.Series([np.nan]*len(df))),
+                                    df.get("oi", pd.Series([np.nan]*len(df)))]),
+        hovertemplate=("Time: %{x|%d %b %Y %H:%M}<br>O: %{open:.2f}<br>"
+                       "H: %{high:.2f}<br>L: %{low:.2f}<br>C: %{close:.2f}"
+                       "<br>Volume: %{customdata[0]}<br>OI: %{customdata[1]}<extra></extra>"),
+    ), row=1, col=1)
+    overlay_map = {
+        "EMA 9": ("ema9", "#2962FF"), "EMA 20": ("ema20", "#FF9800"),
+        "EMA 50": ("ema50", "#AB47BC"), "EMA 200": ("ema200", "#26A69A"),
+        "VWAP": ("vwap", "#E040FB"), "SuperTrend": ("supertrend", "#00A884"),
+    }
+    for label, (column, color) in overlay_map.items():
+        if label in overlays and column in df and df[column].notna().any():
+            fig.add_trace(go.Scatter(x=x, y=df[column], mode="lines", name=label,
+                                     line={"width": 1.35, "color": color},
+                                     connectgaps=False), row=1, col=1)
+    if show_signals and {"ema9", "ema20", "supertrend_direction"}.issubset(df.columns):
+        fast, slow, direction = df["ema9"], df["ema20"], df["supertrend_direction"]
+        up = (fast.shift(1) <= slow.shift(1)) & (fast > slow) & (direction == 1)
+        down = (fast.shift(1) >= slow.shift(1)) & (fast < slow) & (direction == -1)
+        # Exclude the last candle: it may still be forming.
+        if len(df) > 1:
+            up.iloc[-1] = False
+            down.iloc[-1] = False
+        buy = df[up.fillna(False)]
+        sell = df[down.fillna(False)]
+        if not buy.empty:
+            fig.add_trace(go.Scatter(x=buy["time"], y=buy["low"], mode="markers",
+                name="Confirmed technical BUY", marker={"symbol":"triangle-up","size":12,"color":"#089981"},
+                hovertemplate="Closed-candle technical BUY<br>%{x}<br>Price %{y:.2f}<extra></extra>"),
+                row=1,col=1)
+        if not sell.empty:
+            fig.add_trace(go.Scatter(x=sell["time"], y=sell["high"], mode="markers",
+                name="Confirmed technical SELL", marker={"symbol":"triangle-down","size":12,"color":"#F23645"},
+                hovertemplate="Closed-candle technical SELL<br>%{x}<br>Price %{y:.2f}<extra></extra>"),
+                row=1,col=1)
+    rsi_row = 3 if has_volume else 2
+    macd_row = 4 if has_volume else 3
+    if has_volume:
+        colors = np.where(df["close"] >= df["open"], "#089981", "#F23645")
+        fig.add_trace(go.Bar(x=x, y=df["volume"], marker_color=colors, name="Volume",
+                             hovertemplate="%{x}<br>Volume %{y:,.0f}<extra></extra>"),
+                      row=2,col=1)
+    if "rsi14" in df:
+        fig.add_trace(go.Scatter(x=x,y=df["rsi14"],name="RSI 14",
+                                 line={"color":"#7E57C2","width":1.4}),row=rsi_row,col=1)
+        fig.add_hline(y=70,line_dash="dot",line_color="#F23645",row=rsi_row,col=1)
+        fig.add_hline(y=30,line_dash="dot",line_color="#089981",row=rsi_row,col=1)
+    if "macd" in df and "macd_signal" in df:
+        fig.add_trace(go.Bar(x=x,y=df["macd_hist"],name="MACD histogram",
+                             marker_color=np.where(df["macd_hist"]>=0,"#089981","#F23645")),
+                      row=macd_row,col=1)
+        fig.add_trace(go.Scatter(x=x,y=df["macd"],name="MACD",
+                                 line={"color":"#2962FF","width":1.2}),row=macd_row,col=1)
+        fig.add_trace(go.Scatter(x=x,y=df["macd_signal"],name="Signal",
+                                 line={"color":"#FF9800","width":1.2}),row=macd_row,col=1)
+    fig.update_layout(
+        title={"text":title,"x":0.01,"xanchor":"left"},
+        template="plotly_dark", height=850, autosize=True,
+        margin={"l":12,"r":12,"t":60,"b":12},
+        hovermode="x unified", dragmode="pan",
+        xaxis_rangeslider_visible=False,
+        legend={"orientation":"h","y":1.02,"x":0},
+        uirevision="market-chart",
+    )
+    fig.update_yaxes(title_text="Price",row=1,col=1, fixedrange=False)
+    if has_volume: fig.update_yaxes(title_text="Volume",row=2,col=1)
+    fig.update_yaxes(title_text="RSI",range=[0,100],row=rsi_row,col=1)
+    fig.update_yaxes(title_text="MACD",row=macd_row,col=1)
+    fig.update_xaxes(showspikes=True,spikemode="across",spikesnap="cursor")
+    fig.update_yaxes(showspikes=True,spikemode="across",spikesnap="cursor")
+    return fig
