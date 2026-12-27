@@ -51,11 +51,11 @@ def test_bar_exit_checks_stop_before_target_for_same_candle():
     from backtesting import _bar_exit
 
     position = {"side": "LONG", "stop": 95.0, "target": 115.0}
-    bar = pd.Series({"low": 94.0, "high": 116.0})
+    bar = pd.Series({"open": 100.0, "low": 94.0, "high": 116.0})
     assert _bar_exit(position, bar) == (95.0, "STOP_LOSS")
 
     short_position = {"side": "SHORT", "stop": 105.0, "target": 85.0}
-    short_bar = pd.Series({"low": 84.0, "high": 106.0})
+    short_bar = pd.Series({"open": 100.0, "low": 84.0, "high": 106.0})
     assert _bar_exit(short_position, short_bar) == (105.0, "STOP_LOSS")
 
 
