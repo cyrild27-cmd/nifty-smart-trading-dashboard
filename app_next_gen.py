@@ -392,7 +392,8 @@ if active_section == "PAPER":
                         position, message = open_long_option(
                             instrument_key=option_key, quote=executable, quantity=quantity, lot_size=lot_size,
                             stop_loss=stop_price, target=target_price, virtual_cash=available_cash,
-                            max_risk=max_risk, slippage_per_unit=0.05, entry_charge_rate=0.0005)
+                            max_risk=max_risk, slippage_per_unit=0.05, entry_charge_rate=0.0005,
+                            exit_slippage_per_unit=0.05, exit_charge_rate=0.0005)
                         if position:
                             ledger.record_open(position)
                             st.success(message)
