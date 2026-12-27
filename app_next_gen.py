@@ -19,6 +19,7 @@ from paper_execution import open_long_option, mark_position, close_position, Pap
 from historical_replay import replay_ema_supertrend
 from veteran_strategies import evaluate_veteran_strategies
 from backtesting import backtest_veteran_strategy, compare_veteran_strategies
+from strategy_validation import validate_index_strategy_out_of_sample
 from engine_coordinator import coordinate_indices
 from multi_index_intelligence import run_multi_index_analysis
 
@@ -695,6 +696,33 @@ if active_section == "BACKTESTING":
         bt_rr = st.select_slider("Reward-to-risk target", options=[1.0, 1.5, 2.0, 2.5, 3.0, 4.0], value=3.0, key="ng_bt_rr")
         bt_spec = bt_labels[bt_name]
         bt_key = st.session_state.ng_resolved[bt_spec.code]
+        if st.button("RUN THREE-FOLD WALK-FORWARD VALIDATION", key="ng_run_walk_forward"):
+            try:
+                with st.spinner("Running three chronological forward windows with fixed strategy rules…"):
+                    wf_frame, wf_source = cached_chart_data(token, bt_key, bt_tf)
+                    wf_result = validate_index_strategy_out_of_sample(wf_frame)
+                    st.session_state["ng_walk_forward_result"] = wf_result
+                    st.session_state["ng_walk_forward_source"] = wf_source
+                    st.session_state["ng_walk_forward_label"] = f"{bt_name} · {bt_tf} min"
+            except Exception as wf_error:
+                st.session_state.pop("ng_walk_forward_result", None)
+                st.error(f"Walk-forward validation failed safely: {type(wf_error).__name__}: {wf_error}")
+        wf_result = st.session_state.get("ng_walk_forward_result")
+        if wf_result:
+            st.caption(
+                f"Walk-forward dataset: {st.session_state.get('ng_walk_forward_label', '—')} · "
+                f"source: {st.session_state.get('ng_walk_forward_source', '—')}"
+            )
+            wf_status = wf_result.get("status", "NOT RUN")
+            if wf_status == "PASS":
+                st.success("Walk-forward research thresholds passed. This is not option execution approval.")
+            elif wf_status == "FAIL":
+                st.error("Walk-forward research thresholds failed. Keep the strategy in research; do not loosen thresholds.")
+            else:
+                st.warning(wf_result.get("message", wf_status))
+            if wf_result.get("folds"):
+                st.dataframe(pd.DataFrame(wf_result["folds"]), use_container_width=True, hide_index=True)
+            st.json({k: v for k, v in wf_result.items() if k != "folds"})
         if st.button("RUN HISTORICAL BACKTESTS", type="primary", key="ng_run_backtests"):
             try:
                 with st.spinner("Downloading validated historical candles and replaying all seven strategies…"):
