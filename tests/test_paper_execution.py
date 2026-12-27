@@ -50,6 +50,16 @@ class PaperExecutionTests(unittest.TestCase):
     def test_rejects_crossed_quote(self):
         self.assertFalse(validate_quote(quote(bid=101,ask=100))[0])
 
+
+    def test_rejects_missing_or_zero_displayed_depth(self):
+        q = quote()
+        q.pop("bid_qty")
+        self.assertFalse(validate_quote(q)[0])
+        q = quote()
+        q["ask_qty"] = 0
+        self.assertFalse(validate_quote(q)[0])
+
+
 if __name__ == "__main__":
     unittest.main()
 
