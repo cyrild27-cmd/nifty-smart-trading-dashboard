@@ -78,3 +78,33 @@ def test_fetch_uses_upstox_intraday_and_historical_v3():
     assert "/intraday/" in session.calls[0][0]
     assert "/minutes/5/" in session.calls[1][0]
     assert "Upstox" not in source
+
+
+
+def test_vwap_resets_at_each_trading_session():
+    frame = candles(6)
+    frame["time"] = pd.to_datetime([
+        "2026-01-01 09:15:00+05:30", "2026-01-01 09:20:00+05:30",
+        "2026-01-01 09:25:00+05:30", "2026-01-02 09:15:00+05:30",
+        "2026-01-02 09:20:00+05:30", "2026-01-02 09:25:00+05:30",
+    ])
+    result = add_technical_indicators(frame)
+    first_day_first = result.loc[0, "vwap"]
+    second_day_first = result.loc[3, "vwap"]
+    assert second_day_first == pytest.approx(
+        (result.loc[3, "high"] + result.loc[3, "low"] + result.loc[3, "close"]) / 3
+    )
+    assert second_day_first != pytest.approx(first_day_first)
+
+
+def test_rsi_handles_no_loss_and_flat_series():
+    rising = candles(80)
+    rising["close"] = range(100, 180)
+    rising["open"] = rising["close"] - 0.1
+    rising["high"] = rising["close"] + 0.2
+    rising["low"] = rising["close"] - 0.2
+    assert add_technical_indicators(rising).iloc[-1]["rsi14"] == pytest.approx(100.0)
+
+    flat = candles(80)
+    flat[["open", "high", "low", "close"]] = 100.0
+    assert add_technical_indicators(flat).iloc[-1]["rsi14"] == pytest.approx(50.0)
