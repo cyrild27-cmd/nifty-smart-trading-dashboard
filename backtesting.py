@@ -82,12 +82,12 @@ def backtest_veteran_strategy(frame: pd.DataFrame, strategy_id: str,
     trades, equity = [], []
     cost_rate = (fee_bps + slippage_bps) / 10000.0
     eval_start = max(55, int(evaluation_start))
-    eval_end = len(df) - 1 if evaluation_end is None else min(len(df) - 1, int(evaluation_end))
-    if eval_start >= eval_end:
+    eval_end_exclusive = len(df) if evaluation_end is None else min(len(df), int(evaluation_end))
+    eval_last = eval_end_exclusive - 1
+    if eval_start >= eval_last:
         raise ValueError("Evaluation window must contain at least one closed signal candle and its next execution candle.")
-    # The last bar of each evaluation window is reserved for execution/marking;
-    # signals are evaluated only from the requested out-of-sample start onward.
-    for i in range(eval_start, eval_end):
+    # Keep the entire signal and next-candle execution inside this window.
+    for i in range(eval_start, eval_last):
         candle = df.iloc[i]
         next_bar = df.iloc[i + 1]
         if position is None:
@@ -157,7 +157,7 @@ def backtest_veteran_strategy(frame: pd.DataFrame, strategy_id: str,
                 unrealized = 0.0
             equity.append({"time": str(next_bar.time), "equity": cash + unrealized})
     if position is not None:
-        last = df.iloc[eval_end]
+        last = df.iloc[eval_last]
         exit_price = float(last.close)
         gross = ((exit_price - position["entry"]) if position["side"] == "LONG"
                  else (position["entry"] - exit_price)) * position["units"]
@@ -168,7 +168,7 @@ def backtest_veteran_strategy(frame: pd.DataFrame, strategy_id: str,
                        "reason": "END_OF_DATA", "gross_pnl": round(gross, 2),
                        "costs": round(position["entry_cost"] + exit_cost, 2),
                        "net_pnl": round(net, 2)})
-    equity.append({"time": str(df.iloc[eval_end].time), "equity": cash})
+    equity.append({"time": str(df.iloc[eval_last].time), "equity": cash})
     metrics = _metrics(trades, initial_cash, equity)
     return {
         "status": "RESEARCH COMPLETE" if trades else "NO QUALIFYING TRADES",
