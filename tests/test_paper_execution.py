@@ -70,16 +70,5 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertIsNone(position)
         self.assertIn("maximum risk", message.lower())
 
-
 if __name__ == "__main__":
     unittest.main()
-
-
-
-    def test_rejects_missing_or_zero_displayed_depth(self):
-        q = quote()
-        q.pop("bid_qty")
-        self.assertFalse(validate_quote(q)[0])
-        q = quote()
-        q["ask_qty"] = 0
-        self.assertFalse(validate_quote(q)[0])
