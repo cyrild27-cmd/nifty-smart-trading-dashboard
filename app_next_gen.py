@@ -9,7 +9,7 @@ from streamlit_autorefresh import st_autorefresh
 
 from market_universe import list_indexes
 from instrument_master import load_instrument_master, resolve_index
-from market_stream import UpstoxV3Stream, extract_ltpc, extract_best_quote
+from market_stream import UpstoxV3Stream, extract_ltpc, extract_best_quote, extract_server_timestamp
 from upstox_options import fetch_option_contracts, fetch_option_chain, option_chain_frame
 from market_chart import fetch_upstox_candles, add_technical_indicators
 from market_chart_view import build_market_chart
@@ -75,7 +75,7 @@ st.caption("NSE + BSE  ·  Multi-index terminal  ·  Paper trading only")
 for key, default in {
     "ng_stream": None, "ng_last_ticks": {}, "ng_master_rows": {},
     "ng_master_loaded_at": {}, "ng_resolved": {}, "ng_selected": [],
-    "ng_tick_received_at": {},
+    "ng_tick_received_at": {}, "ng_tick_source_at": {},
     "ng_engine_results": {}, "ng_engine_attempt_signature": None,
     "ng_process_boot_id": str(uuid.uuid4()),
 }.items():
@@ -171,6 +171,7 @@ if stream:
                 for instrument_key, feed_payload in feeds.items():
                     st.session_state.ng_last_ticks[instrument_key] = feed_payload
                     st.session_state.ng_tick_received_at[instrument_key] = datetime.now(IST)
+                    st.session_state.ng_tick_source_at[instrument_key] = extract_server_timestamp(event.payload)
     stream_status = getattr(stream, "status", "UNKNOWN")
     last_message_at = getattr(stream, "last_message_at", None)
     last_error = getattr(stream, "last_error", None)
@@ -196,8 +197,10 @@ if stream and getattr(stream, "status", "") == "CONNECTED":
             open_position = PaperPosition(**open_record)
             open_feed = st.session_state.ng_last_ticks.get(open_position.instrument_key, {})
             open_received = st.session_state.ng_tick_received_at.get(open_position.instrument_key)
+            open_source_stamp = st.session_state.ng_tick_source_at.get(open_position.instrument_key)
             open_quote = extract_best_quote(
-                open_feed, open_received.isoformat() if open_received else None
+                open_feed,
+                open_source_stamp or (open_received.isoformat() if open_received else None)
             )
             if open_quote:
                 closed_position, _ = mark_position(
@@ -408,7 +411,11 @@ if active_section == "PAPER":
                         st.error(f"Option subscription failed: {subscribe_error}")
                 option_feed = st.session_state.ng_last_ticks.get(option_key, {})
                 received = st.session_state.ng_tick_received_at.get(option_key)
-                executable = extract_best_quote(option_feed, received.isoformat() if received else None)
+                option_source_stamp = st.session_state.ng_tick_source_at.get(option_key)
+                executable = extract_best_quote(
+                    option_feed,
+                    option_source_stamp or (received.isoformat() if received else None)
+                )
                 valid, quote_reason = validate_quote(executable, 5.0) if executable else (False, "No executable bid/ask received from the option WebSocket.")
                 if valid:
                     st.success(f"Fresh option quote · Bid ₹{float(executable['bid']):.2f} · Ask ₹{float(executable['ask']):.2f}")
@@ -457,7 +464,11 @@ if active_section == "PAPER":
                 position = PaperPosition(**record)
                 feed = st.session_state.ng_last_ticks.get(position.instrument_key, {})
                 received = st.session_state.ng_tick_received_at.get(position.instrument_key)
-                close_quote = extract_best_quote(feed, received.isoformat() if received else None)
+                close_source_stamp = st.session_state.ng_tick_source_at.get(position.instrument_key)
+                close_quote = extract_best_quote(
+                    feed,
+                    close_source_stamp or (received.isoformat() if received else None)
+                )
                 quote_ok, close_reason = validate_quote(close_quote, 5.0) if close_quote else (False, "No fresh two-sided quote.")
                 if quote_ok:
                     bid = float(close_quote["bid"])
