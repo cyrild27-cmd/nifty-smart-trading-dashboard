@@ -8,7 +8,7 @@ def quote(bid=99.0, ask=100.0, age=0):
 
 class PaperExecutionTests(unittest.TestCase):
     def test_rejects_stale_and_one_sided_quotes(self):
-        self.assertFalse(validate_quote({"bid": 99, "ask": 100, "timestamp": quote()["timestamp"]}, 5)[0] is False)
+        self.assertFalse(validate_quote({"bid": 99, "ask": 100, "timestamp": quote()["timestamp"]}, 5)[0])
         q=quote(age=20)
         self.assertFalse(validate_quote(q, 5)[0])
         q.pop("ask")
@@ -52,3 +52,13 @@ class PaperExecutionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+    def test_rejects_missing_or_zero_displayed_depth(self):
+        q = quote()
+        q.pop("bid_qty")
+        self.assertFalse(validate_quote(q)[0])
+        q = quote()
+        q["ask_qty"] = 0
+        self.assertFalse(validate_quote(q)[0])
