@@ -60,7 +60,9 @@ def backtest_veteran_strategy(frame: pd.DataFrame, strategy_id: str,
                               risk_pct: float = 0.5,
                               fee_bps: float = 3.0,
                               slippage_bps: float = 5.0,
-                              risk_reward: float = 3.0) -> dict:
+                              risk_reward: float = 3.0,
+                              evaluation_start: int = 55,
+                              evaluation_end: int | None = None) -> dict:
     required = {"time", "open", "high", "low", "close", "ema9", "ema20",
                 "ema50", "vwap", "rsi14", "atr14", "supertrend_direction",
                 "volume"}
@@ -79,8 +81,13 @@ def backtest_veteran_strategy(frame: pd.DataFrame, strategy_id: str,
     position = None
     trades, equity = [], []
     cost_rate = (fee_bps + slippage_bps) / 10000.0
-    # Last bar is reserved as the newest potentially-forming candle.
-    for i in range(55, len(df) - 1):
+    eval_start = max(55, int(evaluation_start))
+    eval_end = len(df) - 1 if evaluation_end is None else min(len(df) - 1, int(evaluation_end))
+    if eval_start >= eval_end:
+        raise ValueError("Evaluation window must contain at least one closed signal candle and its next execution candle.")
+    # The last bar of each evaluation window is reserved for execution/marking;
+    # signals are evaluated only from the requested out-of-sample start onward.
+    for i in range(eval_start, eval_end):
         candle = df.iloc[i]
         next_bar = df.iloc[i + 1]
         if position is None:
@@ -150,7 +157,7 @@ def backtest_veteran_strategy(frame: pd.DataFrame, strategy_id: str,
                 unrealized = 0.0
             equity.append({"time": str(next_bar.time), "equity": cash + unrealized})
     if position is not None:
-        last = df.iloc[-1]
+        last = df.iloc[eval_end]
         exit_price = float(last.close)
         gross = ((exit_price - position["entry"]) if position["side"] == "LONG"
                  else (position["entry"] - exit_price)) * position["units"]
@@ -161,7 +168,7 @@ def backtest_veteran_strategy(frame: pd.DataFrame, strategy_id: str,
                        "reason": "END_OF_DATA", "gross_pnl": round(gross, 2),
                        "costs": round(position["entry_cost"] + exit_cost, 2),
                        "net_pnl": round(net, 2)})
-    equity.append({"time": str(df.iloc[-1].time), "equity": cash})
+    equity.append({"time": str(df.iloc[eval_end].time), "equity": cash})
     metrics = _metrics(trades, initial_cash, equity)
     return {
         "status": "RESEARCH COMPLETE" if trades else "NO QUALIFYING TRADES",
