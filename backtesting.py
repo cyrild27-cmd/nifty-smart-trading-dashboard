@@ -20,13 +20,18 @@ STRATEGY_IDS = (
 
 def _bar_exit(position: dict, bar: pd.Series) -> tuple[float | None, str | None]:
     """Resolve stop/target touches conservatively; stop wins if both touch."""
+    open_price = float(bar["open"])
     high, low = float(bar["high"]), float(bar["low"])
     if position["side"] == "LONG":
+        if open_price <= position["stop"]:
+            return open_price, "STOP_LOSS"
         if low <= position["stop"]:
             return position["stop"], "STOP_LOSS"
         if high >= position["target"]:
             return position["target"], "TARGET"
     else:
+        if open_price >= position["stop"]:
+            return open_price, "STOP_LOSS"
         if high >= position["stop"]:
             return position["stop"], "STOP_LOSS"
         if low <= position["target"]:
