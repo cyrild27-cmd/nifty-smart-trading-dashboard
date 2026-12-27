@@ -38,8 +38,10 @@ def validate_quote(quote: dict, max_age_seconds: float = 5.0, now: datetime | No
     if bid > ask:
         return False, "Crossed market quote rejected."
     bid_qty, ask_qty = _num(quote.get("bid_qty")), _num(quote.get("ask_qty"))
-    if bid_qty is not None and bid_qty <= 0 or ask_qty is not None and ask_qty <= 0:
-        return False, "Displayed best-level quantity must be positive."
+    if bid_qty is None or ask_qty is None:
+        return False, "Both best-bid and best-ask quantities are required."
+    if bid_qty <= 0 or ask_qty <= 0:
+        return False, "Displayed best-level quantities must be positive."
     stamp = quote.get("timestamp")
     if not stamp:
         return False, "Quote timestamp is missing."
