@@ -43,3 +43,22 @@ def test_extract_best_quote_from_upstox_bid_ask_depth():
 def test_extract_best_quote_rejects_missing_or_one_sided_depth():
     assert extract_best_quote({"marketFF": {"marketLevel": {"bidAskQuote": []}}}) == {}
     assert extract_best_quote({"bidAskQuote": [{"bidP": 100.0}]}) == {}
+
+
+
+def test_extract_server_timestamp_from_upstox_current_ts():
+    from datetime import datetime, timezone
+    from market_stream import extract_server_timestamp
+
+    stamp = extract_server_timestamp({"currentTs": 1798430400000})
+    assert stamp is not None
+    parsed = datetime.fromisoformat(stamp)
+    assert parsed.tzinfo == timezone.utc
+    assert parsed.timestamp() == 1798430400
+
+
+def test_extract_server_timestamp_fails_closed_for_missing_or_invalid_value():
+    from market_stream import extract_server_timestamp
+
+    assert extract_server_timestamp({}) is None
+    assert extract_server_timestamp({"currentTs": "not-a-timestamp"}) is None
