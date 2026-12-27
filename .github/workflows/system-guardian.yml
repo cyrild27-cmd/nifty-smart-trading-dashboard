@@ -1,10 +1,10 @@
-
 name: System Guardian
 
 on:
   push:
     branches:
       - repair-review
+      - next-gen-development
   workflow_dispatch:
 
 permissions:
@@ -13,26 +13,20 @@ permissions:
 jobs:
   guardian-audit:
     runs-on: ubuntu-latest
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
       - name: Install project dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest
-
       - name: Run System Guardian
-        run: |
-          python system_guardian.py --run-tests
-
+        run: python system_guardian.py --run-tests
       - name: Save Guardian reports
         if: always()
         uses: actions/upload-artifact@v4

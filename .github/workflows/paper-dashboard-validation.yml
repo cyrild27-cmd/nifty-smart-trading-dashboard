@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - repair-review
+      - next-gen-development
   workflow_dispatch:
 
 permissions:
