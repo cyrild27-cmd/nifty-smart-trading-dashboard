@@ -682,7 +682,7 @@ if active_section == "VETERAN STRATEGIES":
     st.markdown("**Bullish playbooks:** trend pullback, VWAP reclaim, opening-range breakout, 20-candle range breakout.")
     st.markdown("**Bearish playbooks:** trend pullback, VWAP rejection, opening-range breakdown, 20-candle range breakdown.")
     st.markdown("Research notes and public sources: [VETERAN_STRATEGY_RESEARCH.md](https://github.com/cyrild27-cmd/nifty-smart-trading-dashboard/blob/next-gen-development/VETERAN_STRATEGY_RESEARCH.md).")
-    st.warning("A 4/5 score is only a candidate screen. It is not a tested edge, CE/PE instruction, paper-trade approval, or live-order signal. Option strategy validation, execution costs and walk-forward tests remain outstanding.")
+    st.warning("A 4/5 score is only a candidate screen. It is not a tested edge, CE/PE instruction, paper-trade approval, or live-order signal. A three-fold index walk-forward test is available in BACKTESTING, but it does not validate option premiums, spreads, Greeks, expiry decay or actual fills.")
 
 
 if active_section == "BACKTESTING":
