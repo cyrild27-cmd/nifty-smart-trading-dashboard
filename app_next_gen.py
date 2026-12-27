@@ -370,7 +370,11 @@ if active_section == "PAPER":
         closed = [x for x in ledger.trades() if x.get("status") == "CLOSED"]
         opened = [x for x in ledger.trades("OPEN")]
         realised = sum(float(x.get("net_pnl", 0) or 0) for x in closed)
-        deployed = sum(float(x.get("entry_price", 0))*int(x.get("quantity", 0)) for x in opened)
+        deployed = sum(
+            float(x.get("entry_price", 0)) * int(x.get("quantity", 0))
+            + float(x.get("charges", 0) or 0)
+            for x in opened
+        )
         available_cash = initial_cash + realised - deployed
         p1,p2,p3 = st.columns(3)
         p1.metric("Available virtual cash", f"₹{available_cash:,.2f}")
