@@ -25,6 +25,11 @@ If `PAPER_DATABASE_URL` is absent, the app uses `data/paper_ledger.sqlite3`. Thi
 4. Confirm the status changes from **Resolved · awaiting first tick** to **LIVE · tick received** during an active session.
 5. In PAPER, select an option contract and wait for a fresh, positive two-sided bid/ask quote with depth.
 6. Verify entry is simulated at ask, manual/automatic exit at bid, charges/slippage are included, and the journal survives a full app restart.
-7. Confirm no broker order is created. The dashboard must never send a live order.
+7. In **JOURNAL**, click **CREATE RESTART TEST MARKER**. Reboot/restart the Streamlit app from Streamlit Cloud. Reopen **JOURNAL** and click **VERIFY AFTER RESTART**. A PASS confirms a marker written by the previous app process can be read by the new process using the configured database.
+8. In **PAPER**, test a small one-lot simulation with a fresh two-sided quote. Confirm BUY uses ask plus slippage; manually SELL uses bid minus slippage; automatic stop-loss and target exits are recorded with charges; realised and unrealised net P&L update in the journal.
+9. Navigate away from PAPER while a test position is open. The global live-feed refresh must continue to monitor its stop/target. Do not leave a test position open unattended; close it manually when safe.
+10. On Android, confirm the **DASHBOARD SECTION** selector is touch-responsive, every section opens, tables fit the screen, and chart zoom/pan works. Repeat on a desktop browser if available.
+11. In **BACKTESTING**, run **THREE-FOLD WALK-FORWARD VALIDATION** and inspect all three chronological forward windows. A FAIL or insufficient-data result is a valid research outcome; do not loosen thresholds to force a PASS.
+12. Confirm no broker order is created. The dashboard must never send a live order.
 
 A successful CI run is not proof of a live broker feed, contract availability, persistent database credentials or execution behaviour. Run this acceptance checklist with a valid Upstox account and a funded managed database before treating the deployment as accepted.
