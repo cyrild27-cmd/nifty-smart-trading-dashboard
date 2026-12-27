@@ -70,5 +70,37 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertIsNone(position)
         self.assertIn("maximum risk", message.lower())
 
+
+    def test_target_exit_records_positive_net_pnl_after_costs(self):
+        p, _ = open_long_option(
+            instrument_key="x", quote=quote(), quantity=20, lot_size=20,
+            stop_loss=90, target=120, virtual_cash=5000, max_risk=300,
+        )
+        p, message = mark_position(
+            p, quote(bid=121, ask=122),
+            exit_slippage_per_unit=0.05, exit_charge_rate=0.0005,
+        )
+        self.assertEqual(p.status, "CLOSED")
+        self.assertEqual(p.exit_reason, "TARGET")
+        self.assertAlmostEqual(p.exit_price, 120.95)
+        self.assertGreater(p.net_pnl, 0)
+        self.assertAlmostEqual(p.net_pnl, (120.95 - 100) * 20 - 120.95 * 20 * 0.0005)
+
+    def test_stop_loss_exit_records_negative_net_pnl_after_costs(self):
+        p, _ = open_long_option(
+            instrument_key="x", quote=quote(), quantity=20, lot_size=20,
+            stop_loss=95, target=120, virtual_cash=5000, max_risk=200,
+        )
+        p, message = mark_position(
+            p, quote(bid=94, ask=95),
+            exit_slippage_per_unit=0.05, exit_charge_rate=0.0005,
+        )
+        self.assertEqual(p.status, "CLOSED")
+        self.assertEqual(p.exit_reason, "STOP_LOSS")
+        self.assertAlmostEqual(p.exit_price, 93.95)
+        self.assertLess(p.net_pnl, 0)
+        self.assertAlmostEqual(p.net_pnl, (93.95 - 100) * 20 - 93.95 * 20 * 0.0005)
+
+
 if __name__ == "__main__":
     unittest.main()
