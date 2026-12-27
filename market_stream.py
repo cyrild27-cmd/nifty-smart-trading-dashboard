@@ -13,6 +13,22 @@ class StreamEvent:
     received_at: str
 
 
+def extract_server_timestamp(payload: Any) -> str | None:
+    """Read the Upstox FeedResponse.currentTs timestamp (Unix milliseconds)."""
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.get("currentTs")
+    if raw is None:
+        return None
+    try:
+        numeric = float(raw)
+        # Upstox V3 currentTs is milliseconds since Unix epoch.
+        seconds = numeric / 1000.0 if numeric > 100_000_000_000 else numeric
+        return datetime.fromtimestamp(seconds, timezone.utc).isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 def extract_ltpc(payload: Any) -> dict[str, Any]:
     """Extract an LTPC record from flat or nested Upstox V3 feed messages."""
     if isinstance(payload, dict):
