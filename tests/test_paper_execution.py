@@ -60,6 +60,17 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertFalse(validate_quote(q)[0])
 
 
+    def test_risk_limit_includes_estimated_stop_exit_costs(self):
+        position, message = open_long_option(
+            instrument_key="x", quote=quote(), quantity=20, lot_size=20,
+            stop_loss=90, target=130, virtual_cash=5000, max_risk=205,
+            slippage_per_unit=0.0, entry_charge_rate=0.0,
+            exit_slippage_per_unit=0.05, exit_charge_rate=0.0005,
+        )
+        self.assertIsNone(position)
+        self.assertIn("maximum risk", message.lower())
+
+
 if __name__ == "__main__":
     unittest.main()
 
