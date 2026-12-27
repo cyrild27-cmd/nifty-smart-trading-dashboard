@@ -1,5 +1,6 @@
 """Next Generation Indian Market Terminal — read-only data and paper-only workspace."""
 import os
+import uuid
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 import streamlit as st
@@ -75,6 +76,7 @@ for key, default in {
     "ng_master_loaded_at": {}, "ng_resolved": {}, "ng_selected": [],
     "ng_tick_received_at": {},
     "ng_engine_results": {}, "ng_engine_attempt_signature": None,
+    "ng_process_boot_id": str(uuid.uuid4()),
 }.items():
     if key not in st.session_state:
         st.session_state[key] = default
@@ -179,6 +181,38 @@ if stream:
         st.warning(f"Market feed status: {stream_status}. No paper entry is permitted until connection and fresh quotes are verified.")
 else:
     st.warning("Market feed disconnected. No live signal or paper entry is permitted.")
+
+# Monitor open paper positions on every live-feed rerun, regardless of which
+# dashboard section is selected. This avoids pausing simulated SL/target checks
+# merely because the user navigated away from the PAPER section.
+if stream and getattr(stream, "status", "") == "CONNECTED":
+    try:
+        monitor_url = configured_paper_database_url()
+        monitor_ledger = PaperLedger(
+            monitor_url or st.session_state.get("ng_ledger_path", "data/paper_ledger.sqlite3")
+        )
+        for open_record in monitor_ledger.trades("OPEN"):
+            open_position = PaperPosition(**open_record)
+            open_feed = st.session_state.ng_last_ticks.get(open_position.instrument_key, {})
+            open_received = st.session_state.ng_tick_received_at.get(open_position.instrument_key)
+            open_quote = extract_best_quote(
+                open_feed, open_received.isoformat() if open_received else None
+            )
+            if open_quote:
+                closed_position, _ = mark_position(
+                    open_position, open_quote,
+                    exit_slippage_per_unit=0.05, exit_charge_rate=0.0005
+                )
+                if closed_position.status == "CLOSED":
+                    monitor_ledger.record_update(closed_position)
+                    st.session_state["ng_last_auto_exit"] = (
+                        closed_position.exit_reason, closed_position.net_pnl,
+                        closed_position.instrument_key, closed_position.exit_time
+                    )
+    except Exception as monitor_error:
+        st.session_state["ng_paper_monitor_error"] = (
+            f"{type(monitor_error).__name__}: {monitor_error}"
+        )
 
 sections = ["OVERVIEW", "MARKETS", "CHARTS", "PLAYBOOK", "PAPER", "FLOW", "OPTIONS", "SCANNER", "JOURNAL", "GUARDIAN", "VETERAN STRATEGIES", "BACKTESTING"]
 active_section = st.selectbox("DASHBOARD SECTION", sections, key="ng_active_section")
@@ -402,17 +436,14 @@ if active_section == "PAPER":
                             st.error(message)
             else:
                 st.warning("No verified future option expiry returned by Upstox.")
-        # Automatic exits are checked on every two-second feed refresh; stale quotes never trigger fills.
-        for record in ledger.trades("OPEN"):
-            position = PaperPosition(**record)
-            feed = st.session_state.ng_last_ticks.get(position.instrument_key, {})
-            received = st.session_state.ng_tick_received_at.get(position.instrument_key)
-            q = extract_best_quote(feed, received.isoformat() if received else None)
-            if q:
-                updated, exit_message = mark_position(position, q, exit_slippage_per_unit=0.05, exit_charge_rate=0.0005)
-                if updated.status == "CLOSED":
-                    ledger.record_update(updated)
-                    st.success(f"{updated.exit_reason} executed in simulation · Net P&L ₹{updated.net_pnl:,.2f}")
+        # Stop/target monitoring runs globally on every live-feed refresh, not only in this tab.
+        last_auto_exit = st.session_state.get("ng_last_auto_exit")
+        if last_auto_exit:
+            reason, pnl, instrument, exit_time = last_auto_exit
+            st.info(f"Latest automatic paper exit: {reason} · {instrument} · Net P&L ₹{pnl:,.2f}")
+        monitor_error = st.session_state.get("ng_paper_monitor_error")
+        if monitor_error:
+            st.warning(f"Paper exit monitor issue: {monitor_error}")
         current_open = ledger.trades("OPEN")
         if current_open:
             st.subheader("Open positions · live paper P&L · SELL / CLOSE")
@@ -549,10 +580,27 @@ if active_section == "JOURNAL":
             st.dataframe(pd.DataFrame(trade_rows), use_container_width=True, hide_index=True)
         else:
             st.info("No paper trades recorded yet.")
+        st.caption(f"Journal backend: {ledger.backend_name}")
         if ledger.is_postgres:
-            st.success("Persistent PostgreSQL journal connected. Keep database credentials in Streamlit Secrets and enable provider backups.")
+            st.success("Managed PostgreSQL is configured. Credentials remain in Streamlit Secrets; enable provider backups.")
+            st.markdown("**Restart persistence acceptance test**")
+            st.caption("Create a marker, restart/reboot the Streamlit app, return to this section, then verify. A pass means the marker survived across app processes.")
+            probe_col1, probe_col2 = st.columns(2)
+            with probe_col1:
+                if st.button("CREATE RESTART TEST MARKER", key="ng_create_pg_probe"):
+                    marker_id = ledger.create_restart_probe(st.session_state["ng_process_boot_id"])
+                    st.success(f"Marker saved to PostgreSQL: {marker_id[:8]}… Restart the app before verifying.")
+            with probe_col2:
+                if st.button("VERIFY AFTER RESTART", key="ng_verify_pg_probe"):
+                    probe_ok, probe_message = ledger.verify_restart_probe(
+                        st.session_state["ng_process_boot_id"]
+                    )
+                    if probe_ok:
+                        st.success(probe_message)
+                    else:
+                        st.warning(probe_message)
         else:
-            st.warning("Local SQLite journal only: Streamlit Cloud redeploys may erase this data. Configure PAPER_DATABASE_URL with a managed PostgreSQL database for durable cloud retention.")
+            st.warning("Local SQLite journal only: Streamlit Cloud redeploys may erase this data. Configure PAPER_DATABASE_URL with managed PostgreSQL before relying on journal persistence.")
     except Exception as journal_error:
         st.error(f"Paper journal unavailable: {type(journal_error).__name__}: {journal_error}")
 if active_section == "GUARDIAN":
