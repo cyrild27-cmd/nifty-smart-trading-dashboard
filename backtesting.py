@@ -17,6 +17,23 @@ STRATEGY_IDS = (
 )
 
 
+
+def _bar_exit(position: dict, bar: pd.Series) -> tuple[float | None, str | None]:
+    """Resolve stop/target touches conservatively; stop wins if both touch."""
+    high, low = float(bar["high"]), float(bar["low"])
+    if position["side"] == "LONG":
+        if low <= position["stop"]:
+            return position["stop"], "STOP_LOSS"
+        if high >= position["target"]:
+            return position["target"], "TARGET"
+    else:
+        if high >= position["stop"]:
+            return position["stop"], "STOP_LOSS"
+        if low <= position["target"]:
+            return position["target"], "TARGET"
+    return None, None
+
+
 def _metrics(trades: list[dict], initial_cash: float, equity: list[dict]) -> dict:
     pnl = [float(t["net_pnl"]) for t in trades]
     wins = [x for x in pnl if x > 0]
@@ -92,19 +109,31 @@ def backtest_veteran_strategy(frame: pd.DataFrame, strategy_id: str,
             position = {"side": side, "entry_time": str(next_bar.time), "entry": entry,
                         "stop": stop, "target": target, "units": units,
                         "entry_cost": entry * units * cost_rate}
+            # The position is opened at this candle's open, so its stop/target
+            # must also be checked against this same candle's remaining range.
+            exit_price, reason = _bar_exit(position, next_bar)
+            if exit_price is not None:
+                gross = ((exit_price - position["entry"]) if side == "LONG"
+                         else (position["entry"] - exit_price)) * units
+                exit_cost = exit_price * units * cost_rate
+                net = gross - position["entry_cost"] - exit_cost
+                cash += net
+                trades.append({**position, "exit_time": str(next_bar.time),
+                               "exit": exit_price, "reason": reason,
+                               "gross_pnl": round(gross, 2),
+                               "costs": round(position["entry_cost"] + exit_cost, 2),
+                               "net_pnl": round(net, 2)})
+                position = None
+                equity.append({"time": str(next_bar.time), "equity": cash})
+            else:
+                unrealized = ((float(next_bar.close) - entry) if side == "LONG"
+                              else (entry - float(next_bar.close))) * units
+                equity.append({"time": str(next_bar.time), "equity": cash + unrealized})
         else:
-            exit_price, reason = None, None
+            exit_price, reason = _bar_exit(position, next_bar)
             if position["side"] == "LONG":
-                if float(next_bar.low) <= position["stop"]:
-                    exit_price, reason = position["stop"], "STOP_LOSS"
-                elif float(next_bar.high) >= position["target"]:
-                    exit_price, reason = position["target"], "TARGET"
                 unrealized = (float(next_bar.close) - position["entry"]) * position["units"]
             else:
-                if float(next_bar.high) >= position["stop"]:
-                    exit_price, reason = position["stop"], "STOP_LOSS"
-                elif float(next_bar.low) <= position["target"]:
-                    exit_price, reason = position["target"], "TARGET"
                 unrealized = (position["entry"] - float(next_bar.close)) * position["units"]
             if exit_price is not None:
                 gross = ((exit_price - position["entry"]) if position["side"] == "LONG"
