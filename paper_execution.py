@@ -59,7 +59,8 @@ def validate_quote(quote: dict, max_age_seconds: float = 5.0, now: datetime | No
 def open_long_option(*, instrument_key: str, quote: dict, quantity: int, lot_size: int,
                      stop_loss: float, target: float, virtual_cash: float,
                      max_risk: float, slippage_per_unit: float = 0.0,
-                     entry_charge_rate: float = 0.0, max_quote_age_seconds: float = 5.0) -> tuple[PaperPosition | None, str]:
+                     entry_charge_rate: float = 0.0, exit_slippage_per_unit: float = 0.0,
+                     exit_charge_rate: float = 0.0, max_quote_age_seconds: float = 5.0) -> tuple[PaperPosition | None, str]:
     ok, reason = validate_quote(quote, max_quote_age_seconds)
     if not ok:
         return None, reason
@@ -76,10 +77,16 @@ def open_long_option(*, instrument_key: str, quote: dict, quantity: int, lot_siz
     capital_required = entry * quantity
     risk_amount = (entry - sl) * quantity
     entry_charges = capital_required * max(0.0, float(entry_charge_rate))
+    estimated_stop_exit = max(0.0, sl - max(0.0, float(exit_slippage_per_unit)))
+    estimated_exit_charges = estimated_stop_exit * quantity * max(0.0, float(exit_charge_rate))
+    estimated_worst_case_loss = (
+        risk_amount + max(0.0, float(exit_slippage_per_unit)) * quantity
+        + entry_charges + estimated_exit_charges
+    )
     if capital_required + entry_charges > cash:
         return None, "Insufficient virtual cash including estimated entry charges."
-    if risk_amount + entry_charges > risk:
-        return None, "Trade exceeds the configured maximum risk."
+    if estimated_worst_case_loss > risk:
+        return None, "Trade exceeds the configured maximum risk after estimated entry/stop-exit costs."
     pos = PaperPosition(str(uuid.uuid4()), instrument_key, "BUY", quantity, entry, sl, tgt,
                         datetime.now(timezone.utc).isoformat(), charges=entry_charges)
     return pos, "Paper position opened at simulated ask plus configured slippage."
