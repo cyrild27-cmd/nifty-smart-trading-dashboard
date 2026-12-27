@@ -414,14 +414,35 @@ if active_section == "PAPER":
                     st.success(f"{updated.exit_reason} executed in simulation · Net P&L ₹{updated.net_pnl:,.2f}")
         current_open = ledger.trades("OPEN")
         if current_open:
-            st.subheader("Open positions · SELL / CLOSE")
+            st.subheader("Open positions · live paper P&L · SELL / CLOSE")
+            open_pnl_rows = []
             for record in current_open:
                 position = PaperPosition(**record)
                 feed = st.session_state.ng_last_ticks.get(position.instrument_key, {})
                 received = st.session_state.ng_tick_received_at.get(position.instrument_key)
                 close_quote = extract_best_quote(feed, received.isoformat() if received else None)
                 quote_ok, close_reason = validate_quote(close_quote, 5.0) if close_quote else (False, "No fresh two-sided quote.")
-                st.write(f"{position.instrument_key} · Qty {position.quantity} · Entry ₹{position.entry_price:.2f} · SL ₹{position.stop_loss:.2f} · Target ₹{position.target:.2f}")
+                if quote_ok:
+                    bid = float(close_quote["bid"])
+                    estimated_exit = max(0.0, bid - 0.05)
+                    estimated_exit_charges = estimated_exit * position.quantity * 0.0005
+                    estimated_net = ((estimated_exit - position.entry_price) * position.quantity
+                                     - float(position.charges) - estimated_exit_charges)
+                    open_pnl_rows.append({
+                        "Instrument": position.instrument_key, "Qty": position.quantity,
+                        "Entry ₹": position.entry_price, "Live bid ₹": bid,
+                        "SL ₹": position.stop_loss, "Target ₹": position.target,
+                        "Estimated unrealised net P&L ₹": round(estimated_net, 2),
+                        "Quote": "FRESH",
+                    })
+                else:
+                    open_pnl_rows.append({
+                        "Instrument": position.instrument_key, "Qty": position.quantity,
+                        "Entry ₹": position.entry_price, "Live bid ₹": None,
+                        "SL ₹": position.stop_loss, "Target ₹": position.target,
+                        "Estimated unrealised net P&L ₹": None,
+                        "Quote": f"UNAVAILABLE · {close_reason}",
+                    })
                 if st.button(f"SELL / CLOSE PAPER POSITION · {position.trade_id[:8]}",
                               key=f"ng_close_{position.trade_id}", disabled=not quote_ok):
                     closed_position, close_message = close_position(
@@ -434,7 +455,13 @@ if active_section == "PAPER":
                         st.error(close_message)
                 if not quote_ok:
                     st.caption(f"Manual sell blocked: {close_reason}")
-            st.dataframe(pd.DataFrame(current_open), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(open_pnl_rows), use_container_width=True, hide_index=True)
+            available_marks = [x["Estimated unrealised net P&L ₹"] for x in open_pnl_rows
+                               if x["Estimated unrealised net P&L ₹"] is not None]
+            if len(available_marks) == len(open_pnl_rows):
+                st.metric("Combined estimated unrealised net P&L", f"₹{sum(available_marks):,.2f}")
+            else:
+                st.warning("Combined unrealised P&L is incomplete because one or more open positions lack a fresh executable bid/ask quote.")
     except Exception as paper_error:
         st.error(f"Paper trading is blocked safely: {type(paper_error).__name__}: {paper_error}")
 if active_section == "FLOW":
