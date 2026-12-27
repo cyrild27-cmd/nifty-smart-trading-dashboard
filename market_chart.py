@@ -110,7 +110,12 @@ def add_technical_indicators(frame: pd.DataFrame) -> pd.DataFrame:
     avg_gain = gain.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     avg_loss = loss.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     rs = avg_gain / avg_loss.replace(0, np.nan)
-    df["rsi14"] = 100 - (100 / (1 + rs))
+    rsi = 100 - (100 / (1 + rs))
+    # Handle edge cases explicitly: no losses => 100 when gains exist;
+    # a completely flat lookback => neutral 50, not NaN.
+    rsi = rsi.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
+    rsi = rsi.mask((avg_loss == 0) & (avg_gain == 0), 50.0)
+    df["rsi14"] = rsi
     ema12 = close.ewm(span=12, adjust=False, min_periods=12).mean()
     ema26 = close.ewm(span=26, adjust=False, min_periods=26).mean()
     df["macd"] = ema12 - ema26
@@ -122,8 +127,14 @@ def add_technical_indicators(frame: pd.DataFrame) -> pd.DataFrame:
     df["atr14"] = true_range.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     typical = (high + low + close) / 3
     volume = pd.to_numeric(df["volume"], errors="coerce").fillna(0)
-    cumulative_volume = volume.cumsum()
-    df["vwap"] = (typical * volume).cumsum() / cumulative_volume.replace(0, np.nan)
+    # Intraday VWAP must reset at each exchange-local trading date.
+    # A cumulative value across multiple fetched sessions is not a valid
+    # session VWAP and can create misleading reclaim/rejection signals.
+    session_dates = pd.to_datetime(df["time"], errors="coerce").dt.date
+    pv = typical * volume
+    cumulative_pv = pv.groupby(session_dates, sort=False).cumsum()
+    cumulative_volume = volume.groupby(session_dates, sort=False).cumsum()
+    df["vwap"] = cumulative_pv / cumulative_volume.replace(0, np.nan)
     # Classic SuperTrend (10, 3); ATR uses Wilder smoothing.
     atr10 = true_range.ewm(alpha=1/10, adjust=False, min_periods=10).mean()
     midpoint = (high + low) / 2
