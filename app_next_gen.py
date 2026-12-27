@@ -56,24 +56,13 @@ h2, h3 { letter-spacing: .01em; }
   padding: .65rem .8rem; border-radius: .7rem; min-height: 86px;
 }
 [data-testid="stMetricValue"] { font-size: clamp(1.05rem, 2vw, 1.55rem); }
-[data-testid="stTabs"] [role="tablist"] {
-  gap: .28rem; flex-wrap: wrap; border-bottom: 1px solid rgba(128,128,128,.22);
-}
-[data-testid="stTabs"] button[role="tab"] {
-  border-radius: .55rem .55rem 0 0; padding: .45rem .7rem;
-  font-size: .78rem; font-weight: 650; white-space: nowrap;
-}
-[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
-  border-bottom: 3px solid var(--ng-accent);
-}
+/* Native Streamlit navigation is intentionally left unstyled for reliable touch input. */
 [data-testid="stDataFrame"] { border: 1px solid rgba(128,128,128,.18); border-radius: .65rem; }
 div[data-testid="stVerticalBlock"] > div:has(> div[data-testid="stPlotlyChart"]) {
   border: 1px solid rgba(128,128,128,.18); border-radius: .75rem; padding: .25rem;
 }
 @media (max-width: 700px) {
   .block-container { padding-left: .65rem; padding-right: .65rem; }
-  [data-testid="stTabs"] [role="tablist"] { flex-wrap: nowrap; overflow-x: auto; }
-  [data-testid="stTabs"] button[role="tab"] { font-size: .7rem; padding: .4rem .5rem; }
   [data-testid="stMetric"] { padding: .45rem .55rem; min-height: 75px; }
 }
 </style>
@@ -191,8 +180,9 @@ if stream:
 else:
     st.warning("Market feed disconnected. No live signal or paper entry is permitted.")
 
-tabs = st.tabs(["OVERVIEW", "MARKETS", "CHARTS", "PLAYBOOK", "PAPER", "FLOW", "OPTIONS", "SCANNER", "JOURNAL", "GUARDIAN", "VETERAN STRATEGIES", "BACKTESTING"] )
-with tabs[0]:
+sections = ["OVERVIEW", "MARKETS", "CHARTS", "PLAYBOOK", "PAPER", "FLOW", "OPTIONS", "SCANNER", "JOURNAL", "GUARDIAN", "VETERAN STRATEGIES", "BACKTESTING"]
+active_section = st.selectbox("DASHBOARD SECTION", sections, key="ng_active_section")
+if active_section == "OVERVIEW":
     st.subheader("SESSION READINESS")
     now = datetime.now(IST)
     weekday = now.weekday() < 5
@@ -200,7 +190,7 @@ with tabs[0]:
     st.write(f"India local time: {now.strftime('%d %b %Y, %I:%M:%S %p IST')}")
     st.metric("Indicative weekday session window", "Within hours" if in_session else "Outside regular hours")
     st.info("Exchange holiday calendar, special sessions, overnight context and news-event blackout are not connected. Session status is therefore indicative only, not an exchange-confirmed market status.")
-with tabs[1]:
+if active_section == "MARKETS":
     st.subheader("MARKET WATCH")
     tick_cache = st.session_state.ng_last_ticks
 
@@ -230,7 +220,7 @@ with tabs[1]:
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
     st.caption("Resolved means the instrument key is mapped. LIVE requires an actual WebSocket tick; stale or missing ticks are never treated as live.")
 
-with tabs[3]:
+if active_section == "PLAYBOOK":
     st.subheader("SEVEN-ENGINE PLAYBOOK")
     st.caption("Runs the existing market-regime, technical, futures, options, news, risk, validation and combined-intelligence engines independently for each resolved index.")
     if not token or not st.session_state.ng_resolved:
@@ -269,7 +259,7 @@ with tabs[3]:
                 st.write("Out-of-sample research:", result.get("strategy_validation", {}))
                 st.write("Warnings:", result.get("decision_report", {}).get("warnings", []))
     st.warning("Paper eligibility remains blocked until independent executable option quotes, portfolio risk approval and out-of-sample strategy validation pass. A market-analysis result is not a trade approval.")
-with tabs[2]:
+if active_section == "CHARTS":
     st.subheader("CHART WORKSPACE")
     st.caption("Candles · Volume · EMA · VWAP · SuperTrend · Bollinger Bands · RSI · MACD")
     chart_specs = [x for x in list_indexes() if x.code in st.session_state.ng_resolved]
@@ -333,7 +323,7 @@ with tabs[2]:
             st.error(f"Chart data unavailable: {type(exc).__name__}: {exc}")
             st.info("Verify the token, instrument resolution and Upstox candle API access. No synthetic candles are generated.")
 
-with tabs[4]:
+if active_section == "PAPER":
     st.subheader("PAPER TRADING")
     st.write("Simulation only — no broker order endpoints are called.")
     st.warning("New entries require a live WebSocket option quote with positive two-sided depth, a fresh receive timestamp, verified contract lot size, sufficient virtual cash and risk approval.")
@@ -447,10 +437,10 @@ with tabs[4]:
             st.dataframe(pd.DataFrame(current_open), use_container_width=True, hide_index=True)
     except Exception as paper_error:
         st.error(f"Paper trading is blocked safely: {type(paper_error).__name__}: {paper_error}")
-with tabs[5]:
+if active_section == "FLOW":
     st.subheader("INSTITUTIONAL FLOW")
     st.info("Futures OI, volume and market breadth require instrument-specific validated data. Missing fields remain unavailable, never zero.")
-with tabs[6]:
+if active_section == "OPTIONS":
     st.subheader("OPTIONS CHAIN & GREEKS")
     st.caption("Read-only Upstox option contracts and option-chain snapshot. Expiry, strike, instrument key and lot size come from the broker response.")
     derivative_specs = [x for x in list_indexes()
@@ -490,7 +480,7 @@ with tabs[6]:
         except Exception as exc:
             st.error(f"Option-chain retrieval failed: {type(exc).__name__}: {exc}")
             st.info("Check token permissions, underlying support and Upstox API response. Missing data is not replaced with estimates.")
-with tabs[7]:
+if active_section == "SCANNER":
     st.subheader("HISTORICAL REPLAY")
     st.caption("Research-only replay on historical index candles. This is not an options strategy backtest and excludes spread, charges, slippage and expiry effects.")
     replay_specs = [x for x in list_indexes() if x.code in st.session_state.ng_resolved]
@@ -516,7 +506,7 @@ with tabs[7]:
                 st.error(f"Replay failed closed: {type(replay_error).__name__}: {replay_error}")
     else:
         st.info("Resolve the current instrument master and load your protected Upstox token to run historical replay.")
-with tabs[8]:
+if active_section == "JOURNAL":
     st.subheader("PERSISTENT PAPER JOURNAL")
     try:
         journal_url = configured_paper_database_url()
@@ -537,7 +527,7 @@ with tabs[8]:
             st.warning("Local SQLite journal only: Streamlit Cloud redeploys may erase this data. Configure PAPER_DATABASE_URL with a managed PostgreSQL database for durable cloud retention.")
     except Exception as journal_error:
         st.error(f"Paper journal unavailable: {type(journal_error).__name__}: {journal_error}")
-with tabs[9]:
+if active_section == "GUARDIAN":
     st.subheader("SYSTEM GUARDIAN")
     st.write("Safety policy: stale feed = no new entries; invalid bid/ask = no simulated fill; unresolved instrument = no subscription; no live broker order placement.")
     st.write("Stream status:", getattr(stream, "status", "DISCONNECTED") if stream else "DISCONNECTED")
@@ -545,7 +535,7 @@ with tabs[9]:
 
 
 
-with tabs[10]:
+if active_section == "VETERAN STRATEGIES":
     st.subheader("VETERAN STRATEGIES · BULLISH & BEARISH RESEARCH")
     st.caption("Publicly documented strategy archetypes translated into transparent rules. Research scanner only; no profitability promise or trade approval.")
     strategy_specs = [x for x in list_indexes() if x.code in st.session_state.ng_resolved]
@@ -603,7 +593,7 @@ with tabs[10]:
     st.warning("A 4/5 score is only a candidate screen. It is not a tested edge, CE/PE instruction, paper-trade approval, or live-order signal. Option strategy validation, execution costs and walk-forward tests remain outstanding.")
 
 
-with tabs[11]:
+if active_section == "BACKTESTING":
     st.subheader("HISTORICAL BACKTESTING · STRATEGY EVIDENCE")
     st.caption("Replay the seven bullish/bearish research strategies on historical Upstox index candles. Results are directional index-point proxies, not option or futures returns.")
     bt_specs = [x for x in list_indexes() if x.code in st.session_state.ng_resolved]
