@@ -27,7 +27,8 @@ def test_managed_postgres_survives_new_connections_and_updates():
     try:
         ledger.record_open(position)
         reopened = PaperLedger(database_url)
-        assert reopened.trades("OPEN")[0]["trade_id"] == trade_id
+        open_rows = [x for x in reopened.trades("OPEN") if x["trade_id"] == trade_id]
+        assert len(open_rows) == 1
 
         position.status = "CLOSED"
         position.exit_price = 110.0
