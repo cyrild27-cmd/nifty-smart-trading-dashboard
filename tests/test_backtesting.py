@@ -57,3 +57,16 @@ def test_bar_exit_checks_stop_before_target_for_same_candle():
     short_position = {"side": "SHORT", "stop": 105.0, "target": 85.0}
     short_bar = pd.Series({"low": 84.0, "high": 106.0})
     assert _bar_exit(short_position, short_bar) == (105.0, "STOP_LOSS")
+
+
+def test_bar_exit_models_adverse_stop_gap_at_open():
+    import pandas as pd
+    from backtesting import _bar_exit
+
+    long_position = {"side": "LONG", "stop": 95.0, "target": 115.0}
+    long_gap = pd.Series({"open": 90.0, "low": 89.0, "high": 100.0})
+    assert _bar_exit(long_position, long_gap) == (90.0, "STOP_LOSS")
+
+    short_position = {"side": "SHORT", "stop": 105.0, "target": 85.0}
+    short_gap = pd.Series({"open": 110.0, "low": 100.0, "high": 111.0})
+    assert _bar_exit(short_position, short_gap) == (110.0, "STOP_LOSS")
